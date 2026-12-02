@@ -12,16 +12,16 @@ body:
     id: hub-version
     attributes:
       label: Hub version
-      description: Output of `ai-monitor version` (or `kubectl exec deployment/ai-monitor-hub -- ai-monitor version`).
-      placeholder: ai-monitor v0.1.0
+      description: Output of `aum version` (or `kubectl exec deployment/ai-usage-monitor-hub -- aum version`).
+      placeholder: aum v0.1.0
     validations:
       required: true
   - type: input
     id: agent-version
     attributes:
       label: Agent version
-      description: Output of `ai-monitor-agent version` on the affected machine. Leave empty if the agent is not involved.
-      placeholder: ai-monitor-agent v0.1.0
+      description: Output of `aum-agent version` on the affected machine. Leave empty if the agent is not involved.
+      placeholder: aum-agent v0.1.0
   - type: input
     id: os
     attributes:
@@ -64,7 +64,7 @@ body:
     attributes:
       label: Logs
       description: |
-        Relevant hub logs (`kubectl logs deployment/ai-monitor-hub`) or agent logs. Check them for API keys, tokens, email addresses and other secrets and replace those with `REDACTED` before posting.
+        Relevant excerpts from Hub or Agent logs. Redact credentials, enrollment commands, email addresses, private hostnames and local paths before posting.
       render: text
   - type: textarea
     id: extra

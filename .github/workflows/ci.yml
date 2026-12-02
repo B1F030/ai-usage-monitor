@@ -38,12 +38,12 @@ jobs:
         run: |
           AICM_AGENT_BUILD_VERSION="${GITHUB_SHA:0:12}" sh scripts/build-agent.sh
           for t in linux/amd64 linux/arm64; do
-            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/ai-monitor
+            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/ai-usage-monitor
           done
       - name: Check Go formatting
         run: test -z "$(gofmt -l cmd internal)"
       - name: README providers table is current
-        run: go run ./cmd/ai-monitor providers --write README.md && git diff --exit-code README.md
+        run: go run ./cmd/ai-usage-monitor providers --write README.md && git diff --exit-code README.md
       - run: go test -race ./...
       - name: sqlc generate leaves no diff
         run: |
@@ -55,8 +55,8 @@ jobs:
           git diff --exit-code -- internal/httpapi internal/apiclient
       - name: migrations apply cleanly
         run: |
-          go run ./cmd/ai-monitor migrate up
-          go run ./cmd/ai-monitor migrate status
+          go run ./cmd/ai-usage-monitor migrate up
+          go run ./cmd/ai-usage-monitor migrate status
         env:
           AICM_DATABASE_URL: postgres://aicm:aicm@localhost:5432/aicm?sslmode=disable
           AICM_MASTER_KEY_FILE: ${{ runner.temp }}/aicm-master.key
@@ -66,7 +66,7 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
-          name: ai-monitor-agent-${{ github.sha }}
+          name: ai-usage-monitor-agent-${{ github.sha }}
           path: dist/agent/
           if-no-files-found: error
           retention-days: 14
@@ -124,7 +124,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Use an isolated kubeconfig
-        run: echo "KUBECONFIG=$RUNNER_TEMP/ai-monitor-kind.yaml" >> "$GITHUB_ENV"
+        run: echo "KUBECONFIG=$RUNNER_TEMP/ai-usage-monitor-kind.yaml" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           name: agent-release
@@ -133,17 +133,17 @@ jobs:
         run: |
           kubectl kustomize deploy/k8s/overlays/example > /dev/null
           chmod a+r deploy/agent-release/SHA256SUMS deploy/agent-release/ai-monitor-agent-*
-          docker build -t ai-monitor:local .
+          docker build -t ai-usage-monitor:local .
       - name: Start the Hub with an external database in a temporary Kubernetes cluster
         run: |
-          kind create cluster --name ai-monitor --wait 120s
-          kind load docker-image ai-monitor:local --name ai-monitor
+          kind create cluster --name ai-usage-monitor --wait 120s
+          kind load docker-image ai-usage-monitor:local --name ai-usage-monitor
           kubectl create deployment smoke-postgres --image=postgres:17-alpine --port=5432
           kubectl set env deployment/smoke-postgres POSTGRES_USER=aicm POSTGRES_PASSWORD=local-ci POSTGRES_DB=aicm
           kubectl expose deployment smoke-postgres --port=5432
           kubectl rollout status deployment/smoke-postgres --timeout=120s
           timeout 60 bash -c 'until kubectl exec deployment/smoke-postgres -- pg_isready -h 127.0.0.1; do sleep 2; done'
-          kubectl create secret generic ai-monitor-secrets \
+          kubectl create secret generic ai-usage-monitor-secrets \
             --from-literal=AICM_DATABASE_URL='postgres://aicm:local-ci@smoke-postgres:5432/aicm?sslmode=disable' \
             --from-literal=AICM_MASTER_KEY="$(openssl rand -base64 32)"
 
@@ -154,16 +154,16 @@ jobs:
           resources:
             - ../../base
           configMapGenerator:
-            - name: ai-monitor-config
+            - name: ai-usage-monitor-config
               behavior: merge
               literals:
                 - AICM_AGENT_ASSETS_DIR=/opt/ai-monitor/agent-release
           EOF
           kubectl apply -k deploy/k8s/overlays/ci
-          kubectl rollout status deployment/ai-monitor-hub --timeout=180s
+          kubectl rollout status deployment/ai-usage-monitor-hub --timeout=180s
       - name: Check Service readiness and enrollment-protected downloads
         run: |
-          kubectl port-forward svc/ai-monitor-hub 18080:80 > "$RUNNER_TEMP/ai-monitor-port-forward.log" 2>&1 &
+          kubectl port-forward svc/ai-usage-monitor-hub 18080:80 > "$RUNNER_TEMP/ai-usage-monitor-port-forward.log" 2>&1 &
           forward_pid=$!
           trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
           base=http://127.0.0.1:18080
@@ -174,8 +174,8 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -o wide || true
-          kubectl describe pod -l app.kubernetes.io/name=ai-monitor-hub || true
-          kubectl logs deployment/ai-monitor-hub || true
+          kubectl describe pod -l app.kubernetes.io/name=ai-usage-monitor-hub || true
+          kubectl logs deployment/ai-usage-monitor-hub || true
 
   windows-installer:
     needs: go

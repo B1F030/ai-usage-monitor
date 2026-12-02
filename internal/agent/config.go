@@ -95,7 +95,19 @@ func DataDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("finding user config dir: %w", err)
 	}
-	dir := filepath.Join(base, version.AgentBinary)
+	return defaultDataDir(base)
+}
+
+func defaultDataDir(base string) (string, error) {
+	dir := filepath.Join(base, version.AgentDataDir)
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		legacy := filepath.Join(base, version.LegacyAgentBinary)
+		if _, err := os.Stat(filepath.Join(legacy, configFile)); err == nil {
+			dir = legacy
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("checking existing Agent configuration: %w", err)
+		}
+	}
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return "", fmt.Errorf("creating data dir: %w", err)
 	}

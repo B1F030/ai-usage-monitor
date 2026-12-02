@@ -208,9 +208,20 @@ func TestReportingAcceptsSubscriptionAccountsInSeparateScopes(t *testing.T) {
 		accounts := agentlink.Accounts{Accounts: []agentlink.DiscoveredAccount{
 			{Ref: agentlink.AccountRef{ProviderID: "chatgpt", ExternalID: "same-provider-id"}, Harness: "codex", AuthKind: "agent_capture"},
 			{Ref: agentlink.AccountRef{ProviderID: "claude", ExternalID: "excluded"}, Harness: "claudecode", HasAPIKey: true, AuthKind: "agent_capture"},
+			{Ref: agentlink.AccountRef{ProviderID: "cursor", ExternalID: "subscriber@example.org"}, Harness: "cursor",
+				Label: "subscriber@example.org", AuthKind: "agent_capture"},
 		}}
 		if ack := sendAck(t, conn, agentlink.TypeAccounts, "reporting-accounts", accounts); !strings.HasPrefix(ack.Error, "1 accounts skipped:") {
 			t.Fatalf("expected the API-key account to be skipped, got %q", ack.Error)
+		}
+		now := time.Now().UTC()
+		reports := agentlink.Meters{Reports: []agentlink.MeterReport{{
+			Account: accounts.Accounts[2].Ref,
+			Def:     meter.Def{Key: "weekly", Label: "Weekly limit", Unit: meter.UnitPercent, ResetKind: meter.ResetFixed, WindowMinutes: 10080},
+			Reading: meter.Reading{Key: "weekly", Used: new(16.0), Remaining: new(84.0), CapturedAt: now, ResetsAt: new(now.Add(time.Hour)), Source: meter.SourceAPI},
+		}}}
+		if ack := sendAck(t, conn, agentlink.TypeMeters, "reporting-cursor", reports); ack.Error != "" {
+			t.Fatalf("Cursor meter rejected: %s", ack.Error)
 		}
 		orgs = append(orgs, token.OrgID)
 	}
@@ -219,6 +230,12 @@ func TestReportingAcceptsSubscriptionAccountsInSeparateScopes(t *testing.T) {
 	}
 	if got := f.accountCount(t, "SELECT count(*) FROM accounts WHERE org_id IN ($1,$2) AND external_id='excluded'", orgs[0], orgs[1]); got != 0 {
 		t.Fatalf("disallowed account was accepted")
+	}
+	if got := f.accountCount(t, `SELECT count(*) FROM accounts a JOIN quota_meters meter ON meter.account_id=a.id
+		JOIN quota_readings q ON q.meter_id=meter.id JOIN account_machines m ON m.account_id=a.id
+		WHERE a.org_id IN ($1,$2) AND a.provider_id='cursor' AND a.name='subscriber@example.org' AND a.status='active'
+		AND q.remaining=84 AND q.resets_at IS NOT NULL AND m.last_seen_at IS NOT NULL`, orgs[0], orgs[1]); got != 2 {
+		t.Fatalf("Cursor usage with account, reset and last report in two scopes = %d", got)
 	}
 }
 

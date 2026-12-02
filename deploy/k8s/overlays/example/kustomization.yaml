@@ -5,11 +5,11 @@ resources:
   - ../../base
   - httproute.yaml
 images:
-  - name: ai-monitor
+  - name: ai-usage-monitor
     newName: registry.example.com/ai-usage-monitor
     newTag: replace-with-build-id
 configMapGenerator:
-  - name: ai-monitor-config
+  - name: ai-usage-monitor-config
     behavior: merge
     envs:
       - hub.env

@@ -17,13 +17,14 @@ import (
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
 const userService = "io.github.b1f030.ai-monitor-agent"
 
 func serviceCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || (args[0] != "install" && args[0] != "uninstall") {
-		fmt.Fprintln(stderr, "usage: ai-monitor-agent service install|uninstall")
+		fmt.Fprintln(stderr, "usage:", version.AgentBinary, "service install|uninstall")
 		return 2
 	}
 	if err := manageService(args[0]); err != nil {
@@ -253,7 +254,7 @@ func launchAgent(label, exe, dataDir string, settings []serviceSetting) string {
 func systemdUnit(exe string, settings []serviceSetting) string {
 	quote := func(value string) string { return strconv.Quote(strings.ReplaceAll(value, "%", "%%")) }
 	var body strings.Builder
-	body.WriteString("[Unit]\nDescription=AI Monitor device agent\n\n[Service]\n")
+	body.WriteString("[Unit]\nDescription=" + version.ProductName + " device agent\n\n[Service]\n")
 	fmt.Fprintf(&body, "ExecStart=%s %s\n", quote(":"+exe), serviceRunner(exe))
 	for _, setting := range settings {
 		fmt.Fprintf(&body, "Environment=%s\n", quote(setting.name+"="+setting.value))
@@ -266,7 +267,7 @@ func writeSetupFile(path string, body []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".ai-monitor-")
+	f, err := os.CreateTemp(filepath.Dir(path), "."+version.Name+"-")
 	if err != nil {
 		return err
 	}

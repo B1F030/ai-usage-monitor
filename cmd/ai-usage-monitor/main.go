@@ -50,7 +50,7 @@ import (
 	"github.com/B1F030/ai-usage-monitor/web"
 )
 
-const usage = `Usage: ` + version.Name + ` <command> [flags]
+const usage = `Usage: ` + version.HubBinary + ` <command> [flags]
 
 Commands:
   serve                     run the hub (HTTP API, UI, jobs); applies migrations first
@@ -88,7 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "providers":
 		err = providers(args[1:], stdout)
 	case "version":
-		fmt.Fprintln(stdout, version.Name, version.Version)
+		fmt.Fprintln(stdout, version.HubBinary, version.Version)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 	default:

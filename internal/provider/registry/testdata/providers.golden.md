@@ -16,7 +16,7 @@
 | ChatGPT (Plus / Pro, Codex) | Agent | Manual | 5-hour limit, Weekly limit, Codex credits | Agent | [Billing](https://chatgpt.com/#settings/Account) · [Usage](https://chatgpt.com/codex/settings/usage) · [Manage](https://chatgpt.com/#settings/Account) |
 | Google AI Pro / Ultra | – | Manual | – | Manual | [Billing](https://one.google.com/settings) · [Manage](https://one.google.com/settings) |
 | SuperGrok | – | Manual | – | Manual | [Billing](https://grok.com/plans) · [Manage](https://grok.com/plans) |
-| Cursor | – | Manual | – | Manual | [Billing](https://cursor.com/dashboard) · [Usage](https://cursor.com/dashboard) · [Manage](https://cursor.com/dashboard) |
+| Cursor | Agent | Manual | – | Agent | [Billing](https://cursor.com/dashboard) · [Usage](https://cursor.com/dashboard) · [Manage](https://cursor.com/dashboard) |
 | Mistral | – | Manual | Balance | Manual | [Billing](https://admin.mistral.ai/organization/billing) · [Top up](https://admin.mistral.ai/organization/billing) · [Usage](https://console.mistral.ai/usage) |
 | Together AI | – | Manual | Balance | Manual | [Billing](https://api.together.ai/settings/organization/~current/billing) · [Top up](https://api.together.ai/settings/organization/~current/billing) |
 | Perplexity (API and Pro) | – | Manual | API balance | Manual | [Billing](https://console.perplexity.ai/project/billing) · [Top up](https://console.perplexity.ai/project/billing) · [Usage](https://console.perplexity.ai/project/billing) · [Manage](https://www.perplexity.ai/settings/account) |

@@ -111,6 +111,7 @@ func All() []provider.Provider {
 			Name:     "Cursor",
 			Currency: "USD",
 			AuthKinds: []provider.AuthKind{
+				provider.AuthAgentCapture,
 				provider.AuthNone,
 			},
 			Links: provider.Links{

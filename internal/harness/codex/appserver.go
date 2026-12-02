@@ -188,7 +188,7 @@ func (c *appClient) close() {
 func (c *appClient) initialize(ctx context.Context) error {
 	params := map[string]any{
 		"clientInfo": map[string]any{
-			"name":    "ai-monitor-agent",
+			"name":    version.AgentBinary,
 			"version": version.Version,
 		},
 		"capabilities": map[string]any{"experimentalApi": true},

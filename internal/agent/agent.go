@@ -202,10 +202,10 @@ func (a *Agent) Run(ctx context.Context) error {
 // RunWithReady calls ready after authenticating to the paired Hub.
 func (a *Agent) RunWithReady(ctx context.Context, ready func()) error {
 	if a.token == "" || a.cfg.HubURL == "" {
-		return errors.New("agent is not enrolled; run `ai-monitor-agent enroll` first")
+		return errors.New("agent is not enrolled; run `aum-agent enroll` first")
 	}
 	if !strings.HasPrefix(a.token, agentlink.MachineTokenPrefix) {
-		return errors.New("machine token is invalid; run `ai-monitor-agent enroll` again")
+		return errors.New("machine token is invalid; run `aum-agent enroll` again")
 	}
 	lock, err := LockRunner(a.dataDir)
 	if err != nil {

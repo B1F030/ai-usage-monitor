@@ -3,6 +3,14 @@
 .env
 .env.*
 !.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.sqlite*-shm
+*.sqlite*-wal
 /.local/
 node_modules/
 web/dist/*

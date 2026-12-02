@@ -15,7 +15,9 @@ import (
 	"strings"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
+	"github.com/B1F030/ai-usage-monitor/internal/agentupdate"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/claudecode"
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
 var profileName = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -31,14 +33,14 @@ type installations struct {
 
 func uninstallCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: ai-monitor-agent uninstall")
+		fmt.Fprintln(stderr, "usage:", version.AgentBinary, "uninstall")
 		return 2
 	}
 	if err := uninstallAgent(); err != nil {
 		fmt.Fprintln(stderr, "Uninstall incomplete:", err)
 		return 1
 	}
-	fmt.Fprintln(stdout, "AI Monitor removed for this user.")
+	fmt.Fprintln(stdout, version.ProductName+" removed for this user.")
 	return 0
 }
 
@@ -84,9 +86,13 @@ func uninstallAgent() error {
 
 func findInstallations(home, config, local, custom string) (installations, error) {
 	paths := installations{executables: map[string]string{}}
-	names := []string{"ai-monitor-agent", "aicm-agent"}
+	names := []string{version.AgentBinary, version.AgentDataDir, version.LegacyAgentBinary, "aicm-agent"}
 	for _, name := range names {
-		root := filepath.Join(home, ".local", "share", name)
+		dataName := name
+		if name == version.AgentBinary {
+			dataName = version.AgentDataDir
+		}
+		root := filepath.Join(home, ".local", "share", dataName)
 		bin := filepath.Join(home, ".local", "bin", name)
 		docs := root
 		managedName := name
@@ -94,20 +100,25 @@ func findInstallations(home, config, local, custom string) (installations, error
 			if !filepath.IsAbs(local) {
 				return paths, errors.New("LOCALAPPDATA must be set to an absolute directory")
 			}
-			root = filepath.Join(local, "AI Monitor")
+			folder := version.LegacyWindowsFolder
+			if dataName == version.AgentDataDir {
+				folder = version.ProductName
+			}
+			root = filepath.Join(local, folder)
 			managedName += ".exe"
 			bin = filepath.Join(root, "bin", managedName)
 			docs = filepath.Join(root, "licenses")
 			paths.parents = append(paths.parents, filepath.Join(root, "bin"), root)
 		}
-		data := filepath.Join(config, name)
+		data := filepath.Join(config, dataName)
 		paths.executables[bin] = data
 		paths.dataDirs = append(paths.dataDirs, data)
 		paths.docDirs = append(paths.docDirs, docs)
 		profiles := filepath.Join(root, "reporting")
-		if !slices.Contains(paths.profiles, profiles) {
-			paths.profiles = append(paths.profiles, profiles)
+		if slices.Contains(paths.profiles, profiles) {
+			continue
 		}
+		paths.profiles = append(paths.profiles, profiles)
 		if err := checkOwnedPath(profiles); err != nil {
 			return paths, err
 		}
@@ -124,7 +135,9 @@ func findInstallations(home, config, local, custom string) (installations, error
 				return paths, fmt.Errorf("reporting path is not an owned directory: %s", dir)
 			}
 			paths.dataDirs = append(paths.dataDirs, dir)
-			paths.executables[filepath.Join(dir, managedName)] = dir
+			for _, name := range names {
+				paths.executables[filepath.Join(dir, name+filepath.Ext(managedName))] = dir
+			}
 			updates := filepath.Join(dir, updateDirectory)
 			if err := checkOwnedPath(updates); err != nil {
 				return paths, err
@@ -136,7 +149,7 @@ func findInstallations(home, config, local, custom string) (installations, error
 			for _, build := range versions {
 				_, err := strconv.ParseUint(build.Name(), 10, 64)
 				if build.IsDir() && (err == nil || strings.HasPrefix(build.Name(), ".stage-")) {
-					paths.executables[filepath.Join(updates, build.Name(), managedName)] = dir
+					paths.executables[filepath.Join(updates, build.Name(), agentupdate.ExecutableName())] = dir
 				}
 			}
 		}
@@ -204,7 +217,7 @@ func (paths installations) dataForExecutable(executable string) (string, bool) {
 		if runtime.GOOS == "windows" {
 			name = strings.TrimSuffix(strings.ToLower(name), ".exe")
 		}
-		if name == "ai-monitor-agent" || name == "aicm-agent" {
+		if name == version.AgentBinary || name == version.AgentDataDir || name == version.LegacyAgentBinary || name == "aicm-agent" {
 			return dir, true
 		}
 	}

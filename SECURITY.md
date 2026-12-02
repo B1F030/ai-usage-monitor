@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-AI Usage Monitor is before 1.0. Only the latest release (including the latest pre-release) of the hub (`ai-monitor`) and the agent (`ai-monitor-agent`) gets security fixes. Please check whether the issue still occurs with that release.
+AI Usage Monitor is before 1.0. Only the latest release (including the latest pre-release) of the hub (`ai-usage-monitor`) and the agent (`aum-agent`) gets security fixes. Please check whether the issue still occurs with that release.
 
 | Version | Supported |
 | --- | --- |
@@ -19,7 +19,7 @@ Please do not open a public issue, pull request or discussion for a security pro
 
 Include as much of this as you can:
 
-- The affected component (hub, agent, installer, MCP server, web UI) and version (`ai-monitor version`, `ai-monitor-agent version`).
+- The affected component (hub, agent, installer, MCP server, web UI) and version (`aum version`, `aum-agent version`).
 - How the hub or agent was installed (Kubernetes, release binary, Homebrew, install script) and the operating system.
 - What an attacker can do, and what access they need first (none, a signed-in user, an admin, a machine on the same network, local access to the agent's machine).
 - Steps to reproduce, or a proof of concept.

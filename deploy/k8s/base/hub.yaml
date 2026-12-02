@@ -1,18 +1,18 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: ai-monitor-hub
+  name: ai-usage-monitor-hub
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: ai-monitor-hub
+      app.kubernetes.io/name: ai-usage-monitor-hub
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: ai-monitor-hub
+        app.kubernetes.io/name: ai-usage-monitor-hub
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: hub
-          image: ai-monitor:local
+          image: ai-usage-monitor:local
           args: ["serve"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -32,28 +32,28 @@ spec:
               drop: ["ALL"]
           envFrom:
             - configMapRef:
-                name: ai-monitor-config
+                name: ai-usage-monitor-config
           env:
             - name: AICM_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: ai-monitor-secrets
+                  name: ai-usage-monitor-secrets
                   key: AICM_DATABASE_URL
             - name: AICM_MASTER_KEY
               valueFrom:
                 secretKeyRef:
-                  name: ai-monitor-secrets
+                  name: ai-usage-monitor-secrets
                   key: AICM_MASTER_KEY
             - name: AICM_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: ai-monitor-secrets
+                  name: ai-usage-monitor-secrets
                   key: AICM_OIDC_CLIENT_SECRET
                   optional: true
             - name: AICM_PLATFORM_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: ai-monitor-secrets
+                  name: ai-usage-monitor-secrets
                   key: AICM_PLATFORM_TOKEN
                   optional: true
           ports:
@@ -86,11 +86,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: ai-monitor-hub
+  name: ai-usage-monitor-hub
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: ai-monitor-hub
+    app.kubernetes.io/name: ai-usage-monitor-hub
   ports:
     - name: http
       port: 80

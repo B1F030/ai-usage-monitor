@@ -8,7 +8,7 @@ type AccountQuota = components["schemas"]["AccountQuota"]
  * Supplemental meters (Codex credits, DeepSeek granted balance) don't decide.
  */
 export function isSubscription(quota: AccountQuota): boolean {
-  if (["chatgpt", "claude", "antigravity"].includes(quota.account.provider_id)) return true
+  if (["chatgpt", "claude", "antigravity", "cursor"].includes(quota.account.provider_id)) return true
   if (["openai", "anthropic", "openrouter"].includes(quota.account.provider_id)) return false
   const meters = quota.meters.filter((m) => !m.def.supplemental)
   if (meters.length > 0) return meters.some((m) => m.def.reset_kind !== "never")

@@ -14,7 +14,7 @@ type CommandKey = keyof EnrollTokenCreated["commands"]
  * import reads the same everywhere.
  */
 export const AGENT_READS_TEXT =
-  "Connect the device with the command from Machines, then choose accounts on that device with ai-monitor-agent share. Claude Code and Antigravity report from their status lines. Codex reads its own client. Your logins stay on the device."
+  "Connect the device with the command from Machines, then choose accounts on that device with aum-agent share. Claude Code and Antigravity report from their status lines. Codex reads its own client. Your logins stay on the device."
 
 // One tab per install route, in the order the card names them.
 const COMMAND_TABS: { key: CommandKey; label: string }[] = [

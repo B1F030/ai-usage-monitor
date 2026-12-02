@@ -8,8 +8,8 @@ Read `README.md` for AI Usage Monitor. Upstream design history is preserved in `
 ## Layout
 
 ```text
-cmd/ai-monitor/            hub binary: serve, migrate, rotate-key, create-admin, providers --markdown
-cmd/ai-monitor-agent/      agent binary: run, enroll, accounts, share, unshare, statusline, antigravity-statusline, mcp
+cmd/ai-usage-monitor/            hub binary: serve, migrate, rotate-key, create-admin, providers --markdown
+cmd/ai-usage-monitor-agent/      agent binary: run, enroll, accounts, share, unshare, statusline, antigravity-statusline, mcp
 internal/<feature>/  one package per feature: types, service, sqlc queries together
 internal/provider/<id>/   one package per provider adapter
 internal/harness/<id>/    one package per local harness importer (used by the agent)

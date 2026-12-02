@@ -11,14 +11,20 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
-func windowsCleanup(known map[string]string, script string, bin string) error {
+func windowsCleanup(known map[string]string, script string, bins []string) error {
 	names := make([]string, 0, len(known))
 	for name := range known {
 		names = append(names, name)
 	}
 	payload, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	installPaths, err := json.Marshal(bins)
 	if err != nil {
 		return err
 	}
@@ -33,7 +39,7 @@ function Test-OwnedPath([string]$path) {
   return $names -contains [Environment]::ExpandEnvironmentVariables($path.Trim('"'))
 }
 `+script)
-	cmd.Env = append(os.Environ(), "AICM_REMOVE_EXECUTABLES="+string(payload), "AICM_REMOVE_BIN="+bin)
+	cmd.Env = append(os.Environ(), "AICM_REMOVE_EXECUTABLES="+string(payload), "AICM_REMOVE_BINS="+string(installPaths))
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -42,7 +48,8 @@ function Test-OwnedPath([string]$path) {
 
 func stopAgentStartup(paths installations) error {
 	// Match the per-user task's executable, never the task display name alone.
-	bin := filepath.Join(os.Getenv("LOCALAPPDATA"), "AI Monitor", "bin")
+	local := os.Getenv("LOCALAPPDATA")
+	bins := []string{filepath.Join(local, version.LegacyWindowsFolder, "bin"), filepath.Join(local, version.ProductName, "bin")}
 	return windowsCleanup(paths.executables, `
 Get-ScheduledTask | ForEach-Object {
   $task = $_
@@ -61,18 +68,19 @@ Get-ScheduledTask | ForEach-Object {
 }
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($userPath) {
+  $bins = ConvertFrom-Json $env:AICM_REMOVE_BINS
   $entries = @($userPath -split ';' | Where-Object {
-    [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\') -ne $env:AICM_REMOVE_BIN
+    $bins -notcontains [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\')
   })
   $updated = $entries -join ';'
   if ($updated -ne $userPath) { [Environment]::SetEnvironmentVariable('Path', $updated, 'User') }
 }
-`, bin)
+`, bins)
 }
 
 func stopAgentProcesses(known map[string]string) error {
 	return windowsCleanup(known, `
-Get-CimInstance Win32_Process -Filter "Name = 'ai-monitor-agent.exe' OR Name = 'aicm-agent.exe'" | ForEach-Object {
+Get-CimInstance Win32_Process -Filter "Name = 'aum-agent.exe' OR Name = 'ai-usage-monitor-agent.exe' OR Name = 'ai-monitor-agent.exe' OR Name = 'aicm-agent.exe'" | ForEach-Object {
   if (Test-OwnedPath $_.ExecutablePath) {
     $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
     if ($owner.ReturnValue -eq 0 -and $owner.Sid -eq $sid) {
@@ -84,5 +92,5 @@ Get-CimInstance Win32_Process -Filter "Name = 'ai-monitor-agent.exe' OR Name = '
     }
   }
 }
-`, "")
+`, nil)
 }

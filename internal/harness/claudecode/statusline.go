@@ -436,7 +436,8 @@ func isWrapperCommand(command string) bool {
 	// Drop PowerShell's call operator and either shell's quotes.
 	exe = strings.Trim(strings.TrimSpace(strings.TrimPrefix(exe, "&")), `"'`)
 	base := exe[strings.LastIndexAny(exe, `/\`)+1:]
-	return base == version.AgentBinary || base == version.AgentBinary+".exe" || base == "aicm-agent" || base == "aicm-agent.exe"
+	base = strings.TrimSuffix(base, ".exe")
+	return base == version.AgentBinary || base == version.AgentDataDir || base == version.LegacyAgentBinary || base == "aicm-agent"
 }
 
 // wrapperCommand is the statusLine command Install writes for the agent at

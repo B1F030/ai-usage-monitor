@@ -18,6 +18,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
 type Client struct {
@@ -127,9 +129,9 @@ func (c *Client) Stage(ctx context.Context, release Release, dir string) (string
 
 func ExecutableName() string {
 	if runtime.GOOS == "windows" {
-		return "ai-monitor-agent.exe"
+		return version.LegacyAgentBinary + ".exe"
 	}
-	return "ai-monitor-agent"
+	return version.LegacyAgentBinary
 }
 
 func extract(archive *os.File, archiveName, binary, target string) error {

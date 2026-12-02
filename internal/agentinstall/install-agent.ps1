@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: SUL-1.0
-param([string]$HubUrl, [string]$Organization, [string]$HubKey, [string]$EnrollToken)
+param([string]$HubUrl, [string]$Organization, [string]$HubKey, [string]$EnrollToken, [switch]$Uninstall)
 
 $ErrorActionPreference = 'Stop'
+if ($Uninstall -and ($HubUrl -or $Organization -or $HubKey -or $EnrollToken)) {
+    throw 'Uninstall does not use Hub enrollment credentials.'
+}
 if ($HubUrl) {
     $uri = [Uri]$HubUrl
     if (($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback)) -or
@@ -32,9 +35,9 @@ if (-not $HubUrl) {
     }
 }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('ai-monitor-agent-' + [Guid]::NewGuid().ToString('N'))
-$installDir = Join-Path $env:LOCALAPPDATA 'AI Monitor\bin'
-$exe = Join-Path $installDir 'ai-monitor-agent.exe'
+$work = Join-Path ([IO.Path]::GetTempPath()) ('ai-usage-monitor-agent-' + [Guid]::NewGuid().ToString('N'))
+$installDir = Join-Path $env:LOCALAPPDATA 'AI Usage Monitor\bin'
+$exe = Join-Path $installDir 'aum-agent.exe'
 New-Item $work -ItemType Directory | Out-Null
 try {
     if ($HubUrl) {
@@ -55,8 +58,13 @@ try {
     }
     $unpacked = Join-Path $work 'unpacked'
     Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+    if ($Uninstall) {
+        & (Join-Path $unpacked 'ai-monitor-agent.exe') uninstall
+        if ($LASTEXITCODE -ne 0) { throw 'Agent uninstall did not complete.' }
+        return
+    }
     New-Item $installDir -ItemType Directory -Force | Out-Null
-    $docs = Join-Path $env:LOCALAPPDATA 'AI Monitor\licenses'
+    $docs = Join-Path $env:LOCALAPPDATA 'AI Usage Monitor\licenses'
     New-Item $docs -ItemType Directory -Force | Out-Null
     foreach ($file in @('LICENSE', 'TRADEMARKS.md', 'THIRD_PARTY_NOTICES.md')) {
         Copy-Item -LiteralPath (Join-Path $unpacked $file) -Destination $docs -Force

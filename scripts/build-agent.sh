@@ -28,7 +28,7 @@ for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 wi
     binary=ai-monitor-agent
     if [ "$system" = windows ]; then binary="$binary.exe"; fi
     mkdir -p "$dir"
-    CGO_ENABLED=0 GOOS="$system" GOARCH="$arch" go build -trimpath -ldflags "$flags" -o "$dir/$binary" ./cmd/ai-monitor-agent
+    CGO_ENABLED=0 GOOS="$system" GOARCH="$arch" go build -trimpath -ldflags "$flags" -o "$dir/$binary" ./cmd/ai-usage-monitor-agent
     cp LICENSE THIRD_PARTY_NOTICES.md TRADEMARKS.md README.md "$dir/"
     (
         cd "$dir"

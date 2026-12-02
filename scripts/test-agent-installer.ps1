@@ -41,14 +41,22 @@ function Invoke-WebRequest {
 }
 
 $originalLocal = $env:LOCALAPPDATA
+$originalHome = $env:USERPROFILE
+$originalAppData = $env:APPDATA
 $originalPath = $env:Path
 $originalAgentData = $env:AICM_AGENT_DATA
+$originalAgentHome = $env:AICM_AGENT_HOME
+$originalClaudeConfig = $env:CLAUDE_CONFIG_DIR
 $originalUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-$env:LOCALAPPDATA = Join-Path ([IO.Path]::GetTempPath()) ('ai-monitor-installer-' + [Guid]::NewGuid().ToString('N'))
+$env:LOCALAPPDATA = Join-Path ([IO.Path]::GetTempPath()) ('ai-usage-monitor-installer-' + [Guid]::NewGuid().ToString('N'))
+$env:USERPROFILE = Join-Path $env:LOCALAPPDATA 'profile'
+$env:APPDATA = Join-Path $env:LOCALAPPDATA 'roaming'
 $env:AICM_AGENT_DATA = Join-Path $env:LOCALAPPDATA 'agent-data'
+$env:AICM_AGENT_HOME = $env:USERPROFILE
+$env:CLAUDE_CONFIG_DIR = Join-Path $env:USERPROFILE '.claude'
 try {
     & "$PSScriptRoot/../internal/agentinstall/install-agent.ps1"
-    $exe = Join-Path $env:LOCALAPPDATA 'AI Monitor\bin\ai-monitor-agent.exe'
+    $exe = Join-Path $env:LOCALAPPDATA 'AI Usage Monitor\bin\aum-agent.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Agent was not installed.' }
     $hash = (Get-FileHash $exe).Hash
     $env:AI_MONITOR_INSTALL_TEST_TAMPER = 'yes'
@@ -75,6 +83,32 @@ try {
     if (-not $pairingRejected -or (Get-FileHash $exe).Hash -ne $hash) {
         throw 'Expected the Hub archive to be installed and its invalid pairing to be rejected.'
     }
+    Remove-Item Env:AI_MONITOR_INSTALL_TEST_MODE
+    $oldBin = Join-Path $env:LOCALAPPDATA 'AI Monitor\bin'
+    New-Item -ItemType Directory -Path $oldBin -Force | Out-Null
+    $legacy = Join-Path $oldBin 'aicm-agent.exe'
+    $previous = Join-Path $oldBin 'ai-monitor-agent.exe'
+    $unrelated = Join-Path $env:LOCALAPPDATA 'keep.txt'
+    Set-Content -LiteralPath $legacy -Value 'legacy'
+    Set-Content -LiteralPath $previous -Value 'previous'
+    Set-Content -LiteralPath $unrelated -Value 'keep'
+    $rejected = $false
+    try {
+        & "$PSScriptRoot/../internal/agentinstall/install-agent.ps1" -Uninstall
+    } catch {
+        if ($_.Exception.Message -notlike '*SHA-256 verification failed*') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or $hash -ne (Get-FileHash $exe).Hash) {
+        throw 'A damaged uninstall archive was accepted.'
+    }
+    $env:AI_MONITOR_INSTALL_TEST_TAMPER = 'no'
+    & "$PSScriptRoot/../internal/agentinstall/install-agent.ps1" -Uninstall
+    & "$PSScriptRoot/../internal/agentinstall/install-agent.ps1" -Uninstall
+    if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $previous) -or
+        (Test-Path -LiteralPath $legacy) -or !(Test-Path -LiteralPath $unrelated)) {
+        throw 'Uninstall did not remove exactly the managed Agent files.'
+    }
     # GitHub's PowerShell wrapper otherwise propagates the expected native failure.
     $global:LASTEXITCODE = 0
 } catch {
@@ -84,6 +118,10 @@ try {
     [Environment]::SetEnvironmentVariable('Path', $originalUserPath, 'User')
     $env:Path = $originalPath
     $env:AICM_AGENT_DATA = $originalAgentData
+    $env:AICM_AGENT_HOME = $originalAgentHome
+    $env:CLAUDE_CONFIG_DIR = $originalClaudeConfig
+    $env:USERPROFILE = $originalHome
+    $env:APPDATA = $originalAppData
     if (Test-Path -LiteralPath $env:LOCALAPPDATA) {
         Remove-Item -LiteralPath $env:LOCALAPPDATA -Recurse -Force
     }

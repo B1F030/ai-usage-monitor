@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
 func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
@@ -31,6 +32,10 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 	claude := filepath.Join(home, ".claude")
 	anti := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	legacy := filepath.Join(bin, "ai-monitor-agent")
+	originalAgent := filepath.Join(bin, "aicm-agent")
+	newAgent := filepath.Join(bin, version.AgentBinary)
+	previousName := filepath.Join(bin, version.AgentDataDir)
+	newData := filepath.Join(config, version.AgentDataDir)
 	profile := filepath.Join(docs, "reporting", strings.Repeat("a", 64))
 	gone := filepath.Join(docs, "reporting", strings.Repeat("b", 64), "ai-monitor-agent")
 	custom := filepath.Join(home, "shared-app-data")
@@ -56,9 +61,16 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 		return string(out)
 	}
 	write(legacy, "old executable")
+	write(originalAgent, "original executable")
+	write(newAgent, "renamed executable")
+	write(previousName, "previous standalone executable")
+	write(filepath.Join(newData, "machine.token"), "fixture-token")
 	write(filepath.Join(docs, "LICENSE"), "notice")
 	write(filepath.Join(data, "machine.token"), "fixture-token")
 	write(filepath.Join(profile, "spool", "events"), "pending fixture")
+	for _, version := range []string{"1", "2", ".stage-pending"} {
+		write(filepath.Join(profile, updateDirectory, version, "ai-monitor-agent"), "managed worker")
+	}
 	write(filepath.Join(claude, "settings.json"), wrapper(legacy, "statusline"))
 	write(filepath.Join(data, "claude-statuslines", fmt.Sprintf("%x.json", sha256.Sum256([]byte(claude)))), `{"type":"command","command":"original-statusline"}`)
 	write(anti, wrapper(gone, "antigravity-statusline"))
@@ -75,10 +87,18 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 	write(filepath.Join(custom, "claude-sessions", "session.json"), "fixture-session")
 	write(filepath.Join(custom, "agent.log"), "fixture-log")
 
-	for range 2 {
+	for pass := range 2 {
 		paths, err := findInstallations(home, config, "", custom)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if pass == 0 {
+			for _, version := range []string{"1", "2", ".stage-pending"} {
+				exe := filepath.Join(profile, updateDirectory, version, "ai-monitor-agent")
+				if paths.executables[exe] != profile {
+					t.Fatalf("managed updater worker was not discovered: %s", version)
+				}
+			}
 		}
 		if err := restoreStatuslines(paths, home, home); err != nil {
 			t.Fatal(err)
@@ -87,7 +107,7 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{legacy, data, profile, filepath.Join(docs, "LICENSE"),
+	for _, path := range []string{legacy, originalAgent, newAgent, previousName, newData, data, profile, filepath.Join(docs, "LICENSE"),
 		filepath.Join(custom, "machine.token"), filepath.Join(custom, "claude-sessions"), filepath.Join(custom, "agent.log")} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("agent artifact remains at %s: %v", path, err)

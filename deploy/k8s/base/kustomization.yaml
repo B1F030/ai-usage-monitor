@@ -3,7 +3,7 @@ kind: Kustomization
 resources:
   - hub.yaml
 configMapGenerator:
-  - name: ai-monitor-config
+  - name: ai-usage-monitor-config
     literals:
       - AICM_PUBLIC_URL=http://localhost:8080
       - AICM_LOG_LEVEL=info

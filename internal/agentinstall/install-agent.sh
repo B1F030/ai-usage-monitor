@@ -3,6 +3,11 @@
 set -eu
 
 repo=${AICM_AGENT_RELEASE_REPO:-B1F030/ai-usage-monitor}
+uninstall=false
+if [ "$#" -eq 1 ] && [ "$1" = uninstall ]; then
+    uninstall=true
+    shift
+fi
 case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux)  os=linux ;;
@@ -15,6 +20,7 @@ case "$(uname -m)" in
 esac
 
 install_dir="$HOME/.local/bin"
+install_name=aum-agent
 archive="ai-monitor-agent-$os-$arch.tar.gz"
 hub=
 if [ "$#" -eq 4 ]; then
@@ -74,17 +80,21 @@ if [ "$expected" != "$actual" ]; then
 fi
 
 tar -xzf "$work/$archive" -C "$work" ai-monitor-agent LICENSE TRADEMARKS.md THIRD_PARTY_NOTICES.md
-docs="$HOME/.local/share/ai-monitor-agent"
+if [ "$uninstall" = true ]; then
+    "$work/ai-monitor-agent" uninstall
+    exit 0
+fi
+docs="$HOME/.local/share/ai-usage-monitor-agent"
 mkdir -p "$install_dir" "$docs"
 install -m 644 "$work/LICENSE" "$work/TRADEMARKS.md" "$work/THIRD_PARTY_NOTICES.md" "$docs/"
-staged=$(mktemp "$install_dir/.ai-monitor-agent.XXXXXX")
+staged=$(mktemp "$install_dir/.$install_name.XXXXXX")
 install -m 755 "$work/ai-monitor-agent" "$staged"
-mv -f "$staged" "$install_dir/ai-monitor-agent"
+mv -f "$staged" "$install_dir/$install_name"
 staged=
-"$install_dir/ai-monitor-agent" version
+"$install_dir/$install_name" version
 if [ -n "$hub" ]; then
-    "$install_dir/ai-monitor-agent" enroll --hub "$hub" --org "$org" --key "$key" --token "$token"
-    printf '%s\n' "Installed and paired $install_dir/ai-monitor-agent."
+    "$install_dir/$install_name" enroll --hub "$hub" --org "$org" --key "$key" --token "$token"
+    printf '%s\n' "Installed and paired $install_dir/$install_name."
 else
-    printf '%s\n' "Installed $tag at $install_dir/ai-monitor-agent."
+    printf '%s\n' "Installed $tag at $install_dir/$install_name."
 fi

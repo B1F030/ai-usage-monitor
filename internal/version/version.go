@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: SUL-1.0
 
 // Package version holds the product name and build version shared by the hub
-// and the agent. The product name lives only here and in go.mod, so renaming
-// the project is one search-and-replace.
+// and the agent.
 package version
 
-// Name is the placeholder product name. Binaries are Name and Name+"-agent".
-const Name = "ai-monitor"
+const Name = "ai-usage-monitor"
+const ProductName = "AI Usage Monitor"
+const HubBinary = "aum"
 
 // Version is set at build time with -ldflags "-X github.com/B1F030/ai-usage-monitor/internal/version.Version=v1.2.3".
 var Version = "dev"
@@ -17,4 +17,9 @@ var AgentUpdateKey string
 var AgentReleaseSequence = "0"
 
 // AgentBinary is the agent's executable name.
-const AgentBinary = Name + "-agent"
+const AgentBinary = "aum-agent"
+const AgentDataDir = Name + "-agent"
+
+// LegacyAgentBinary also names the binary in the original release archives.
+const LegacyAgentBinary = "ai-monitor-agent"
+const LegacyWindowsFolder = "AI Monitor"

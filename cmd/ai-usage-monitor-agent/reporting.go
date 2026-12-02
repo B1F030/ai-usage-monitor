@@ -9,13 +9,20 @@ import (
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
 	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/cursor"
 	"github.com/B1F030/ai-usage-monitor/internal/sharing"
 )
 
 func employeeReporting(args []string, stdout, stderr io.Writer) int {
-	if len(args) < 2 || (args[0] != "chatgpt" && args[0] != "claude" && args[0] != "antigravity") {
-		fmt.Fprintln(stderr, "use the reporting command from your signed-in cost platform")
+	if len(args) < 2 || (args[0] != "chatgpt" && args[0] != "claude" && args[0] != "antigravity" && args[0] != cursor.ID) {
+		fmt.Fprintln(stderr, "use the reporting command from the portal where you signed in")
 		return 2
+	}
+	if args[0] == cursor.ID {
+		if err := cursor.CheckAvailable(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	}
 	if status := enroll(args[1:], stdout, stderr); status != 0 {
 		return status
@@ -39,7 +46,7 @@ func employeeReporting(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if err := manageService("install"); err != nil {
-		fmt.Fprintln(stderr, "Device paired, but background reporting could not start. Retry with the recovery command in the cost platform:", err)
+		fmt.Fprintln(stderr, "Device paired, but background reporting could not start. Retry with the recovery command in the reporting portal:", err)
 		return 1
 	}
 	fmt.Fprintln(stdout, "Background reporting started. You can close this terminal.")

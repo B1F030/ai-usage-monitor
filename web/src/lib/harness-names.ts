@@ -4,5 +4,6 @@ export const HARNESS_NAMES: Record<string, string> = {
   claudecode: "Claude Code",
   codex: "Codex",
   antigravity: "Antigravity",
+  cursor: "Cursor",
   omp: "omp",
 }

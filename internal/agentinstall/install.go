@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agentupdate"
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
 const (
@@ -94,7 +95,7 @@ func Open(dir string) (*Bundle, error) {
 	bundle := &Bundle{archives: make(map[string]download, len(platforms))}
 	var lines strings.Builder
 	for _, platform := range platforms {
-		name := "ai-monitor-agent-" + platform
+		name := version.LegacyAgentBinary + "-" + platform
 		file, err := openArchive(root, name, digests[name])
 		if err != nil {
 			_ = bundle.Close()

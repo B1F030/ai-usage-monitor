@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -312,6 +313,38 @@ func (*recordingPoller) PollInterval() time.Duration { return time.Minute }
 func (h *recordingPoller) Poll(_ context.Context, cfg agentlink.AgentConfig) ([]agentlink.MeterReport, error) {
 	h.polled = cfg.Accounts
 	return nil, nil
+}
+
+func TestScanKeepsToolGrantsIndependent(t *testing.T) {
+	dir := t.TempDir()
+	harnesses := []harness.Harness{}
+	for _, tool := range []struct {
+		id, provider string
+		enabled      bool
+	}{{"codex", "chatgpt", true}, {"cursor", "cursor", true}, {"claudecode", "claude", false}} {
+		if tool.enabled {
+			ref := agentlink.AccountRef{ProviderID: tool.provider, ExternalID: sharing.AllLocalAccounts}
+			if err := sharing.Allow(dir, ref, time.Unix(1, 0)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ref := agentlink.AccountRef{ProviderID: tool.provider, ExternalID: "subscriber@example.org"}
+		harnesses = append(harnesses, &fakeHarness{id: tool.id,
+			accounts: []agentlink.DiscoveredAccount{{Ref: ref, Label: "subscriber@example.org"}}})
+	}
+	a, err := New(dir, harnesses, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.scanOnce(context.Background())
+	var accounts agentlink.Accounts
+	if err := json.Unmarshal([]byte(a.lastAccounts), &accounts); err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts.Accounts) != 2 || accounts.Accounts[0].Ref.ProviderID != "chatgpt" ||
+		accounts.Accounts[1].Ref.ProviderID != "cursor" || !a.status["claudecode"].LastScanAt.IsZero() {
+		t.Fatalf("only Codex and Cursor should be scanned and reported: %+v", accounts)
+	}
 }
 
 func TestPollResolvesDiscoveredAccountsFromProviderGrant(t *testing.T) {

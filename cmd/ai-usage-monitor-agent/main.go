@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: SUL-1.0
 
-// Command ai-monitor-agent runs on each developer machine. It reads local harness
+// Command aum-agent runs on each developer machine. It reads local harness
 // data and pushes usage, discovered accounts and quota meters to the hub over
 // an outbound WebSocket. Subscription tokens never leave the machine.
 package main
@@ -26,6 +26,7 @@ import (
 	"github.com/B1F030/ai-usage-monitor/internal/harness/antigravity"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/claudecode"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/codex"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/cursor"
 	"github.com/B1F030/ai-usage-monitor/internal/mcpserver"
 	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
@@ -144,6 +145,7 @@ func harnesses(dataDir string) ([]harness.Harness, error) {
 		claudecode.New(home, dataDir),
 		codex.New(home),
 		antigravity.New(dataDir),
+		cursor.New(dataDir),
 	}, nil
 }
 
@@ -258,7 +260,7 @@ func runReporting(ctx context.Context, f enrollFlags, stderr io.Writer, ready fu
 	}
 	if !a.Enrolled() {
 		if f.hub == "" || f.org == "" || f.key == "" || f.token == "" {
-			fmt.Fprintln(stderr, "run: agent is not enrolled; run `ai-monitor-agent enroll` or pass --hub, --org, --key and --token")
+			fmt.Fprintln(stderr, "run: agent is not enrolled; run `aum-agent enroll` or pass --hub, --org, --key and --token")
 			return 1
 		}
 		if err := a.Enroll(ctx, f.hub, f.org, f.key, f.token); err != nil {

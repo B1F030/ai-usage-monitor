@@ -28,10 +28,10 @@ docker push "$HUB_IMAGE"
 
 ```sh
 export AICM_AGENT_BUILD_VERSION="$(git rev-parse --short=12 HEAD)"
-export AICM_AGENT_UPDATE_PUBLIC_KEY="$(go run ./cmd/ai-monitor-release -key-file "$AICM_AGENT_SIGNING_KEY_FILE" -public-key)"
+export AICM_AGENT_UPDATE_PUBLIC_KEY="$(go run ./cmd/ai-usage-monitor-release -key-file "$AICM_AGENT_SIGNING_KEY_FILE" -public-key)"
 sh scripts/build-agent.sh
 sh scripts/package-agent.sh
-go run ./cmd/ai-monitor-release -key-file "$AICM_AGENT_SIGNING_KEY_FILE" \
+go run ./cmd/ai-usage-monitor-release -key-file "$AICM_AGENT_SIGNING_KEY_FILE" \
   -version "$AICM_AGENT_BUILD_VERSION" -sequence "$AICM_AGENT_RELEASE_SEQUENCE" \
   -expires-at "$AICM_AGENT_UPDATE_EXPIRES_AT"
 cp dist/agent-release/agent-update.json dist/agent-release/SHA256SUMS \
@@ -44,7 +44,7 @@ Hub 默认关闭自动升级。`AICM_AGENT_UPDATE_MACHINES` 可以设为逗号�
 
 ## 配置连接与入口
 
-1. 准备 PostgreSQL 数据库，再用部署方的 Secret 管理方式在目标命名空间创建 `ai-monitor-secrets`。同一数据库需要一直使用同一主密钥，备份数据库时同时保管密钥。
+1. 准备 PostgreSQL 数据库，再用部署方的 Secret 管理方式在目标命名空间创建 `ai-usage-monitor-secrets`。同一数据库需要一直使用同一主密钥，备份数据库时同时保管密钥。
 
    | 键 | 用途 |
    | --- | --- |
@@ -64,7 +64,7 @@ Hub 默认关闭自动升级。`AICM_AGENT_UPDATE_MACHINES` 可以设为逗号�
 
    ```sh
    kubectl apply -k deploy/k8s/overlays/local
-   kubectl -n "$HUB_NAMESPACE" rollout status deployment/ai-monitor-hub
+   kubectl -n "$HUB_NAMESPACE" rollout status deployment/ai-usage-monitor-hub
    ```
 
    将 `HUB_NAMESPACE` 设为 overlay 中的命名空间。Hub 启动时会执行待迁移的数据库版本。设备端连接 `AICM_PUBLIC_URL` 的 `/api/agent/connect`。使用集成服务时，将 `/internal/reporting/` 接口的网络访问限于受信任的调用方。

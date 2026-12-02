@@ -15,6 +15,7 @@ import (
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
 	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/antigravity"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/cursor"
 	"github.com/B1F030/ai-usage-monitor/internal/sharing"
 )
 
@@ -62,12 +63,12 @@ func sharingCommand(args []string, stdout, stderr io.Writer) int {
 		ref.ProviderID = "chatgpt"
 	case "claudecode", "claude-code", "claude":
 		ref.ProviderID = "claude"
-	case "antigravity":
-		ref.ProviderID = "antigravity"
+	case "antigravity", cursor.ID:
+		ref.ProviderID = strings.ToLower(args[1])
 		ref.ExternalID = strings.ToLower(ref.ExternalID)
 		address, err := mail.ParseAddress(ref.ExternalID)
 		if err != nil || address.Address != ref.ExternalID {
-			fmt.Fprintln(stderr, "an Antigravity login email is required")
+			fmt.Fprintln(stderr, "the provider login email is required")
 			return 2
 		}
 	default:

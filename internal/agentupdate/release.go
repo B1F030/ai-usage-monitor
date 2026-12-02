@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
 const (
@@ -45,7 +47,7 @@ func ArchiveName(goos, goarch string) string {
 	default:
 		return ""
 	}
-	prefix := "ai-monitor-agent-" + goos + "-" + goarch
+	prefix := version.LegacyAgentBinary + "-" + goos + "-" + goarch
 	switch goos {
 	case "darwin", "linux":
 		return prefix + ".tar.gz"

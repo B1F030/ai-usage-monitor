@@ -41,7 +41,7 @@ export function generatePassword(length = 16): string {
 }
 
 /** How to point the agent's MCP server at the hub with a personal token. */
-export const MCP_HINT = "claude mcp add ai-monitor --env AICM_TOKEN=… -- ai-monitor-agent mcp"
+export const MCP_HINT = "claude mcp add aum --env AICM_TOKEN=… -- aum-agent mcp"
 
 /** Currencies offered outright in the Organization tab; anything else goes into free entry. */
 export const COMMON_CURRENCIES: { code: string; name: string }[] = [

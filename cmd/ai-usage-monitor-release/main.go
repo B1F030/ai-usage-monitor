@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: SUL-1.0
 
-// Command ai-monitor-release signs a packaged Agent release offline.
+// Command ai-usage-monitor-release signs a packaged Agent release offline.
 package main
 
 import (

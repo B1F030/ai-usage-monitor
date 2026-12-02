@@ -30,10 +30,10 @@ set -a
 . ./.env
 set +a
 (cd web && corepack pnpm install --frozen-lockfile && corepack pnpm build)
-go run ./cmd/ai-monitor serve
+go run ./cmd/ai-usage-monitor serve
 ```
 
-打开 `http://localhost:8080`，在 **Setup** 创建管理员。首次启动会执行数据库迁移。已有数据库和密钥可继续使用。Hub 和 Agent 的 CLI 名称分别为 `ai-monitor` 和 `ai-monitor-agent`，已有包名、设备配对协议和数据目录可沿用。
+打开 `http://localhost:8080`，在 **Setup** 创建管理员。首次启动会执行数据库迁移。Hub 命令是 `aum`，Agent 命令是 `aum-agent`。已有数据库和配对可继续使用。
 
 远程设备通过 `AICM_PUBLIC_URL` 指定的 HTTPS 地址配对和上报。地址、镜像和 Gateway 由部署方配置，数据库、主密钥及可选 SSO、集成凭据由环境变量或 Secret 提供。 [环境变量示例](.env.example) · [Kubernetes 部署](deploy/k8s/README.md)
 
@@ -49,7 +49,9 @@ go run ./cmd/ai-monitor serve
 
 通过集成应用安装、配对并启动后台服务的 Agent 可以检查已配对 Hub 的签名版本，保留设备配对、共享授权和待发送数据。首次连上 Hub 后检查一次，之后每 30–35 分钟检查一次。新版无法连回 Hub 时，后台服务会恢复上一版。
 
-支持 macOS、Linux 和 Windows。已有旧版 Agent 需要执行一次包含更新公钥的安装命令。独立运行 `ai-monitor-agent run` 的安装使用手动升级。 [签名与灰度](deploy/k8s/README.md#签名与灰度)
+支持 macOS、Linux 和 Windows。已有旧版 Agent 需要执行一次包含更新公钥的安装命令。独立运行 `aum-agent run` 的安装使用手动升级。 [签名与灰度](deploy/k8s/README.md#签名与灰度)
+
+Hub 从 `AICM_AGENT_ASSETS_DIR` 读取带签名的发布包，通过 `AICM_AGENT_UPDATE_MACHINES` 选择参与更新的设备。设备使用配对地址检查更新，并以预置公钥验证发布。签名私钥由维护者保管。
 
 ### 管理员发布 Agent 安装包
 
@@ -71,11 +73,25 @@ installer=$(gh release download --repo B1F030/ai-usage-monitor --pattern install
 $installer = gh release download --repo B1F030/ai-usage-monitor --pattern install-agent.ps1 --output -; if ($LASTEXITCODE -ne 0 -or -not $installer) { throw 'Could not download the installer.' }; & ([ScriptBlock]::Create(($installer -join [Environment]::NewLine)))
 ```
 
-macOS 与 Linux 的安装目录为 `~/.local/bin`，上面的命令会把它加入当前终端的 PATH。Windows 的安装目录为 `%LOCALAPPDATA%\AI Monitor\bin`，安装器会更新用户 PATH。管理员也可以直接分发包含许可证的压缩包和校验清单。
+macOS 与 Linux 的安装目录为 `~/.local/bin`，上面的命令会把它加入当前终端的 PATH。Windows 的安装目录为 `%LOCALAPPDATA%\AI Usage Monitor\bin`，安装器会更新用户 PATH。管理员也可以直接分发包含许可证的压缩包和校验清单。
 
-重新运行命令可安装新版本。更新 Windows 上运行中的 Agent 前，先停止当前 Agent 进程。已安装后台服务的设备可在更新后运行 `ai-monitor-agent service install` 加载新版本。
+已配对的独立安装会复用旧数据目录。托管设备继续使用现有的服务标识、配对协议、签名格式和 `ai-monitor-agent-*` 发布包名，原有 Hub 可以继续分发。卸载识别新旧安装路径。
+
+重新运行命令可安装新版本。更新 Windows 上运行中的 Agent 前，先停止当前 Agent 进程。已安装后台服务的设备可在更新后运行 `aum-agent service install` 加载新版本。
 
 GitHub Actions 验证由维护者手动触发。选择 `agent-v` 标签并显式设置 `publish_release` 后，验证通过的安装包会上传到 GitHub Release。
+
+### 卸载
+
+从 GitHub Release 取得安装脚本后，可以切换到卸载模式。脚本会校验归档并从临时目录运行卸载程序。它能处理旧版 `aicm-agent`、独立安装、员工配对安装和自动更新保留的版本，恢复接管的状态栏。工具订阅、登录凭据和 Hub 历史数据会保留。
+
+```sh
+installer=$(gh release download --repo B1F030/ai-usage-monitor --pattern install-agent.sh --output -) && [ -n "$installer" ] && sh -c "$installer" -- uninstall
+```
+
+```powershell
+$installer = gh release download --repo B1F030/ai-usage-monitor --pattern install-agent.ps1 --output -; if ($LASTEXITCODE -ne 0 -or -not $installer) { throw 'Could not download the uninstaller.' }; & ([ScriptBlock]::Create(($installer -join [Environment]::NewLine))) -Uninstall
+```
 
 ## 配对与授权
 
@@ -83,25 +99,25 @@ GitHub Actions 验证由维护者手动触发。选择 `agent-v` 标签并显式
 
 ```sh
 mkdir -p bin
-go build -o bin/ai-monitor-agent ./cmd/ai-monitor-agent
+go build -o bin/aum-agent ./cmd/ai-usage-monitor-agent
 export PATH="$PWD/bin:$PATH"
 ```
 
 1. 管理员在 **Machines** 创建配对令牌。员工执行页面给出的命令后，设备固定 Hub 公钥并保存专属机器凭据。
-2. 运行 `ai-monitor-agent accounts` 查看本机 Codex、Claude Code 的账号标识。对每个要共享的账号分别执行下面对应的命令。Antigravity 使用当前 CLI 登录邮箱。
-3. 为已安装的 Claude Code 或 Antigravity CLI 接入状态栏，再运行 `ai-monitor-agent service install`。macOS 使用用户级 launchd，Linux 需要 systemd 用户会话，Windows 使用当前用户的登录计划任务。服务在用户登录时自动启动，关闭终端后继续上报。Hub 暂时不可达时，Agent 将已采集数据放入本机队列，重连后按顺序补传。
-4. 管理员在 **Accounts** 确认账号，然后在 **Quotas** 查看。撤回授权用 `ai-monitor-agent unshare PROVIDER ACCOUNT_ID`。重连时再次核对授权，历史观测仍可审计。
+2. 运行 `aum-agent accounts` 查看本机 Codex、Claude Code 的账号标识。对每个要共享的账号分别执行下面对应的命令。Antigravity 使用当前 CLI 登录邮箱。
+3. 为已安装的 Claude Code 或 Antigravity CLI 接入状态栏，再运行 `aum-agent service install`。macOS 使用用户级 launchd，Linux 需要 systemd 用户会话，Windows 使用当前用户的登录计划任务。服务在用户登录时自动启动，关闭终端后继续上报。Hub 暂时不可达时，Agent 将已采集数据放入本机队列，重连后按顺序补传。
+4. 管理员在 **Accounts** 确认账号，然后在 **Quotas** 查看。撤回授权用 `aum-agent unshare PROVIDER ACCOUNT_ID`。重连时再次核对授权，历史观测仍可审计。
 
 ```sh
-ai-monitor-agent share codex ACCOUNT_ID
-ai-monitor-agent share claude ACCOUNT_UUID
-ai-monitor-agent share antigravity employee@example.org
-ai-monitor-agent statusline install
-ai-monitor-agent antigravity-statusline install
-ai-monitor-agent service install
+aum-agent share codex ACCOUNT_ID
+aum-agent share claude ACCOUNT_UUID
+aum-agent share antigravity employee@example.org
+aum-agent statusline install
+aum-agent antigravity-statusline install
+aum-agent service install
 ```
 
-Claude Code 的安装命令为每个配置目录分别备份状态栏设置。一个会话首次采集后会绑定当时的账号，后续发现登录身份改变就跳过该会话。如果多人或多个账号同时开着 Claude Code，给每个账号使用独立配置目录，让首次采集也能明确归属。采集命令仅处理本次启动时传入的额度字段，不执行原配置中的自定义脚本。运行 `ai-monitor-agent statusline uninstall` 可以恢复。Codex 支持 `CODEX_HOME`，Claude Code 支持 `CLAUDE_CONFIG_DIR`，Agent 状态目录可通过 `AICM_AGENT_DATA` 指定。[Claude Code 状态栏](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/)
+Claude Code 的安装命令为每个配置目录分别备份状态栏设置。一个会话首次采集后会绑定当时的账号，后续发现登录身份改变就跳过该会话。如果多人或多个账号同时开着 Claude Code，给每个账号使用独立配置目录，让首次采集也能明确归属。采集命令仅处理本次启动时传入的额度字段，不执行原配置中的自定义脚本。运行 `aum-agent statusline uninstall` 可以恢复。Codex 支持 `CODEX_HOME`，Claude Code 支持 `CLAUDE_CONFIG_DIR`，Agent 状态目录可通过 `AICM_AGENT_DATA` 指定。[Claude Code 状态栏](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/)
 
 Antigravity 安装命令接入官方状态栏并保留内置显示。已自定义状态栏的用户可按需将下面的 `statusLine` 合并到 `~/.gemini/antigravity-cli/settings.json`。将示例的可执行文件路径替换为本机 Agent 的绝对路径。额度桶缺失、禁用或者字段超出有效范围时跳过该条观测。[Antigravity CLI 状态栏](https://antigravity.google/docs/cli/statusline/)
 
@@ -109,14 +125,25 @@ Antigravity 安装命令接入官方状态栏并保留内置显示。已自定�
 {
   "statusLine": {
     "type": "command",
-    "command": "/opt/ai-monitor/bin/ai-monitor-agent antigravity-statusline",
+    "command": "/opt/ai-usage-monitor/bin/aum-agent antigravity-statusline",
     "stack_with_default": true
   }
 }
 ```
 
-停止用户级自启用 `ai-monitor-agent service uninstall`。此命令保留既有设备配对、逐账号同意和离线队列。单次前台排查用 `ai-monitor-agent run`。同一个 Agent 数据目录只允许一个运行进程。状态栏安装与后台服务使用同一用户和数据目录。
+停止用户级自启用 `aum-agent service uninstall`。此命令保留既有设备配对、逐账号同意和离线队列。单次前台排查用 `aum-agent run`。同一个 Agent 数据目录只允许一个运行进程。状态栏安装与后台服务使用同一用户和数据目录。
 
+### Cursor 个人订阅与团队席位
+
+在已登录 Cursor 的 macOS 或 Linux 设备安装 CodexBar CLI，确认 `codexbar` 在终端的 PATH 中。先用下面的命令确认当前账号的邮箱和用量可以读取。配对后授权想上报的订阅邮箱，再启动后台服务。
+
+```sh
+codexbar usage --provider cursor --source auto --format json
+aum-agent share cursor subscriber@example.org
+aum-agent service install
+```
+
+Agent 启动后读取一次，随后约每 15 分钟读取一份 Cursor 用量快照。上报当前登录会话的订阅邮箱、提供方返回的额度百分比和重置时间。同一邮箱无法区分不同团队工作区。额度周期来自提供方记录。订阅价格、续费日期和下次扣费时间仍以账单页为准。CodexBar CLI 只读查询用量，Hub 不接收 Cursor 登录凭据。[CodexBar CLI 安装](https://github.com/steipete/CodexBar/blob/main/docs/cli.md#install) · [Cursor 额度来源](https://github.com/steipete/CodexBar/blob/main/docs/cursor.md)
 
 ## 添加多个业务 Key
 
@@ -144,13 +171,13 @@ Go 1.26、Node 22、pnpm 10.34.7、PostgreSQL 16 或 17。编译 Hub 前生成 W
 ```sh
 (cd web && corepack pnpm install --frozen-lockfile && corepack pnpm lint && corepack pnpm build)
 mkdir -p bin
-go build -o bin/ai-monitor ./cmd/ai-monitor
-go build -o bin/ai-monitor-agent ./cmd/ai-monitor-agent
+go build -o bin/aum ./cmd/ai-usage-monitor
+go build -o bin/aum-agent ./cmd/ai-usage-monitor-agent
 go vet ./...
 go test -race ./...
 ```
 
-运行数据库集成测试时，用 `AICM_TEST_DATABASE_URL` 指向可创建临时测试数据库的本地 PostgreSQL 实例。主要入口是 `cmd/ai-monitor`、`cmd/ai-monitor-agent`、`internal/harness`、`internal/agenthub` 和 `internal/provider`。新增厂商报表时同时更新出站白名单和模拟测试。
+运行数据库集成测试时，用 `AICM_TEST_DATABASE_URL` 指向可创建临时测试数据库的本地 PostgreSQL 实例。主要入口是 `cmd/ai-usage-monitor`、`cmd/ai-usage-monitor-agent`、`internal/harness`、`internal/agenthub` 和 `internal/provider`。新增厂商报表时同时更新出站白名单和模拟测试。
 
 
 ## 采集设计参考
@@ -186,7 +213,7 @@ go test -race ./...
 | ChatGPT (Plus / Pro, Codex) | Agent | Manual | 5-hour limit, Weekly limit, Codex credits | Agent | [Billing](https://chatgpt.com/#settings/Account) · [Usage](https://chatgpt.com/codex/settings/usage) · [Manage](https://chatgpt.com/#settings/Account) |
 | Google AI Pro / Ultra | – | Manual | – | Manual | [Billing](https://one.google.com/settings) · [Manage](https://one.google.com/settings) |
 | SuperGrok | – | Manual | – | Manual | [Billing](https://grok.com/plans) · [Manage](https://grok.com/plans) |
-| Cursor | – | Manual | – | Manual | [Billing](https://cursor.com/dashboard) · [Usage](https://cursor.com/dashboard) · [Manage](https://cursor.com/dashboard) |
+| Cursor | Agent | Manual | – | Agent | [Billing](https://cursor.com/dashboard) · [Usage](https://cursor.com/dashboard) · [Manage](https://cursor.com/dashboard) |
 | Mistral | – | Manual | Balance | Manual | [Billing](https://admin.mistral.ai/organization/billing) · [Top up](https://admin.mistral.ai/organization/billing) · [Usage](https://console.mistral.ai/usage) |
 | Together AI | – | Manual | Balance | Manual | [Billing](https://api.together.ai/settings/organization/~current/billing) · [Top up](https://api.together.ai/settings/organization/~current/billing) |
 | Perplexity (API and Pro) | – | Manual | API balance | Manual | [Billing](https://console.perplexity.ai/project/billing) · [Top up](https://console.perplexity.ai/project/billing) · [Usage](https://console.perplexity.ai/project/billing) · [Manage](https://www.perplexity.ai/settings/account) |

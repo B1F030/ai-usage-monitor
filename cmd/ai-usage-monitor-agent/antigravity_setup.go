@@ -22,7 +22,7 @@ func antigravityStatusline(args []string, stdout, stderr io.Writer) int {
 		return captureAntigravity(stdout, stderr)
 	}
 	if len(args) != 1 || (args[0] != "install" && args[0] != "uninstall") {
-		fmt.Fprintln(stderr, "usage: ai-monitor-agent antigravity-statusline install|uninstall")
+		fmt.Fprintln(stderr, "usage: aum-agent antigravity-statusline install|uninstall")
 		return 2
 	}
 	home, err := agent.HomeDir()

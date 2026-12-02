@@ -51,7 +51,8 @@ func (h *Hub) ingestAccounts(ctx context.Context, s *session, e agentlink.Envelo
 			continue
 		}
 		if s.reporting && (item.HasAPIKey || item.AuthKind != "agent_capture" ||
-			(item.Ref.ProviderID != "chatgpt" && item.Ref.ProviderID != "claude" && item.Ref.ProviderID != "antigravity")) {
+			(item.Ref.ProviderID != "chatgpt" && item.Ref.ProviderID != "claude" &&
+				item.Ref.ProviderID != "antigravity" && item.Ref.ProviderID != "cursor")) {
 			skipped++
 			continue
 		}
