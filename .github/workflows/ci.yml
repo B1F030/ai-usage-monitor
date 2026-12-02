@@ -221,6 +221,5 @@ jobs:
             gh release create "$RELEASE_TAG" --repo "$GH_REPO" --verify-tag --draft --title "AI Usage Monitor Agent ${RELEASE_TAG#agent-}" --notes "Verify the downloaded archive against SHA256SUMS."
           fi
           gh release upload "$RELEASE_TAG" dist/agent-release/* --repo "$GH_REPO" --clobber
-          gh api "repos/$GH_REPO/immutable-releases" --jq '.enabled' | grep -qx true
           gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest
           gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '.immutable' | grep -qx true

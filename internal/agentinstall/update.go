@@ -44,7 +44,7 @@ func (b *Bundle) Updates(dir string, authorize Authorize) (http.Handler, error) 
 	}
 	for name, item := range b.archives {
 		if release.Archives[name] != item.digest {
-			return nil, errors.New("Agent release manifest does not match the installed archives")
+			return nil, errors.New("release manifest does not match the installed archives")
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

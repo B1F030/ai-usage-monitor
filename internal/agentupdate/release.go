@@ -116,12 +116,12 @@ func GitHubSequence(version string) (uint64, error) {
 	for _, part := range parts[1:] {
 		value, err := strconv.ParseUint(part, 10, 20)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("parsing release version component: %w", err)
 		}
 		sequence = sequence<<20 | value
 	}
 	if sequence == 0 {
-		return 0, errors.New("Agent release sequence must be positive")
+		return 0, errors.New("release sequence must be positive")
 	}
 	return sequence, nil
 }
