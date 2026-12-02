@@ -1,0 +1,198 @@
+# AI Usage Monitor
+
+在一个自托管看板里查看多个 AI 订阅账号的限额用量、剩余额度、重置时间和最近上报。支持 Codex、Claude Code 和 Antigravity CLI。Agent 在设备端采集已授权的账号，Hub 汇总读数，订阅登录凭据留在本机。监控不发模型生成请求。
+
+**修改版说明。** AI Usage Monitor 基于 Atakan Atamert 的 aicm `v0.1.0-rc.11` 修改，使用 Go Hub、出站 WebSocket Agent、PostgreSQL 和 React 界面。
+
+## 支持范围
+
+| 对象 | 数据来源 | 看板可见数据 | 员工电脑离线时 |
+| --- | --- | --- | --- |
+| Codex 个人订阅 | 已授权设备上官方 `codex app-server` 的只读账号接口 | 当前登录的额度窗口、使用比例、重置时间。客户端返回时也展示 Codex credits 和累计 token | 保留最后观测。要刷新需要设备、Agent 和有效的 Codex 登录 |
+| Claude Code 个人订阅 | 官方 CLI 将状态栏 JSON 传给本地 Agent 的采集命令 | 已上报的 5 小时、7 天窗口及重置时间 | 保留最后观测。新值来自员工正常使用时 CLI 发出的状态栏输入 |
+| Antigravity CLI | 官方 CLI 状态栏中的邮箱和 `quota` 字段 | 每个有效额度桶的剩余百分比或剩余数量，以及厂商给出的重置时间 | 保留最后观测。只使用桌面 IDE、客户端未输出额度或状态栏停用时，当前额度未知 |
+| OpenAI 与 Anthropic 业务 API | Hub 使用具备组织报表权限的管理凭据 | 可按指定 Key ID 查询模型和 token 用量。OpenAI 还支持 Key 到期和月预算剩余。留空则查询组织报表 | Hub 独立同步。普通项目推理 Key 单独提供时无法读取这些组织报表 |
+| OpenRouter 业务 API | Hub 读取当前 Key 信息和有权限访问的账户报表 | Key 累计消耗、已配置的 Key 支出限额和可读取的账户钱包。钱包由同一账户下的 Key 共用 | Hub 独立同步。按模型的账户活动另需管理权限 |
+| DeepSeek、Moonshot 等 | Hub 中对应的余额或用量适配器 | 显示接口实际返回的指标和币种。仅提供模型目录的供应商只能校验凭据 | 配置厂商报表凭据后由 Hub 独立同步 |
+
+Codex 和 Claude Code 的身份由各自客户端绑定。一个 Hub 可管理多台设备、多个账号和多个业务 Key。Codex 切换登录后更新当前已授权账号，上一账号保留最后读数。Claude Code 从状态栏所属配置目录的账号资料确认身份并在采集时记录账号。采集所需信息均来自账号资料和状态栏，无需访问 macOS 钥匙串或 Claude OAuth 凭据文件。共用目录中没有账号标记的旧对话记录不计入任何人的用量。窗口已重置且没有新样本时，界面显示当前额度未知，并保留最后一次观测时间。
+
+**个人订阅赠送的 OpenAI API 额度归领取它的 API 组织。** 为应用新建项目 Key 可以隔离业务调用。获得对应组织的报表权限后，Hub 可按 Key ID 统计 token。赠额与有效期以该组织 Billing 页面为准。业务流量、凭据轮转及推理调用由业务系统管理。[OpenAI 订阅赠额说明](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) · [OpenAI Usage API](https://developers.openai.com/api/reference/resources/organization/subresources/usage/methods/get_completions) · [Anthropic Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
+
+## 本地启动 Hub
+
+准备 Go 1.26、Node.js 22、pnpm 10.34.7 和 PostgreSQL 16 或 17。首次运行时复制 `.env.example` 为 `.env`，把 `AICM_DATABASE_URL` 填为你的连接串。如果复用已有 Hub 数据库，同时配置它原有的主密钥。新数据库可以使用示例中的本地密钥文件，Hub 会在第一次启动时生成密钥。
+
+```sh
+cp .env.example .env
+# 编辑 .env 后，从项目根目录运行
+set -a
+. ./.env
+set +a
+(cd web && corepack pnpm install --frozen-lockfile && corepack pnpm build)
+go run ./cmd/ai-monitor serve
+```
+
+打开 `http://localhost:8080`，在 **Setup** 创建管理员。首次启动会执行数据库迁移。已有数据库和密钥可继续使用。Hub 和 Agent 的 CLI 名称分别为 `ai-monitor` 和 `ai-monitor-agent`，已有包名、设备配对协议和数据目录可沿用。
+
+远程设备通过 `AICM_PUBLIC_URL` 指定的 HTTPS 地址配对和上报。地址、镜像和 Gateway 由部署方配置，数据库、主密钥及可选 SSO、集成凭据由环境变量或 Secret 提供。 [环境变量示例](.env.example) · [Kubernetes 部署](deploy/k8s/README.md)
+
+## 一条命令安装 Agent
+
+### 通过 Hub 安装并配对
+
+管理员在 **Machines → Add a machine** 创建短期配对令牌，选择设备的系统并复制命令。执行后会从 Hub 下载对应架构的 Agent、校验 SHA-256、安装到当前用户目录并完成配对。命令包含配对令牌，应私下交给设备使用者并在有效期内使用。
+
+首次配对后，员工按需要选择共享的账号，再按下面的说明配置采集与自启。
+
+### 集成应用安装的 Agent 自动升级
+
+通过集成应用安装、配对并启动后台服务的 Agent 可以检查已配对 Hub 的签名版本，保留设备配对、共享授权和待发送数据。首次连上 Hub 后检查一次，之后每 30–35 分钟检查一次。新版无法连回 Hub 时，后台服务会恢复上一版。
+
+支持 macOS、Linux 和 Windows。已有旧版 Agent 需要执行一次包含更新公钥的安装命令。独立运行 `ai-monitor-agent run` 的安装使用手动升级。 [签名与灰度](deploy/k8s/README.md#签名与灰度)
+
+### 管理员发布 Agent 安装包
+
+将六个架构包及 `SHA256SUMS` 配置到 `AICM_AGENT_ASSETS_DIR`，或随 Hub 镜像构建。Hub 启动时校验安装包，设备用短期配对令牌下载。 [安装包构建和分发](deploy/k8s/README.md)
+
+### 维护者直接从 GitHub 安装
+
+发布 Agent 安装包后，可使用 GitHub CLI（`gh`）下载并执行对应安装器。安装器会选择 ARM64 或 x86-64 安装包，校验 SHA-256 后安装。通过 `AICM_AGENT_RELEASE_REPO` 可指定自建发布仓库。
+
+在 macOS 或 Linux 的终端运行以下命令。
+
+```sh
+installer=$(gh release download --repo B1F030/ai-usage-monitor --pattern install-agent.sh --output -) && [ -n "$installer" ] && sh -c "$installer" && export PATH="$HOME/.local/bin:$PATH"
+```
+
+在 Windows PowerShell 中运行以下命令。
+
+```powershell
+$installer = gh release download --repo B1F030/ai-usage-monitor --pattern install-agent.ps1 --output -; if ($LASTEXITCODE -ne 0 -or -not $installer) { throw 'Could not download the installer.' }; & ([ScriptBlock]::Create(($installer -join [Environment]::NewLine)))
+```
+
+macOS 与 Linux 的安装目录为 `~/.local/bin`，上面的命令会把它加入当前终端的 PATH。Windows 的安装目录为 `%LOCALAPPDATA%\AI Monitor\bin`，安装器会更新用户 PATH。管理员也可以直接分发包含许可证的压缩包和校验清单。
+
+重新运行命令可安装新版本。更新 Windows 上运行中的 Agent 前，先停止当前 Agent 进程。已安装后台服务的设备可在更新后运行 `ai-monitor-agent service install` 加载新版本。
+
+GitHub Actions 验证由维护者手动触发。选择 `agent-v` 标签并显式设置 `publish_release` 后，验证通过的安装包会上传到 GitHub Release。
+
+## 配对与授权
+
+也可以在本地从源码构建 Agent。
+
+```sh
+mkdir -p bin
+go build -o bin/ai-monitor-agent ./cmd/ai-monitor-agent
+export PATH="$PWD/bin:$PATH"
+```
+
+1. 管理员在 **Machines** 创建配对令牌。员工执行页面给出的命令后，设备固定 Hub 公钥并保存专属机器凭据。
+2. 运行 `ai-monitor-agent accounts` 查看本机 Codex、Claude Code 的账号标识。对每个要共享的账号分别执行下面对应的命令。Antigravity 使用当前 CLI 登录邮箱。
+3. 为已安装的 Claude Code 或 Antigravity CLI 接入状态栏，再运行 `ai-monitor-agent service install`。macOS 使用用户级 launchd，Linux 需要 systemd 用户会话，Windows 使用当前用户的登录计划任务。服务在用户登录时自动启动，关闭终端后继续上报。Hub 暂时不可达时，Agent 将已采集数据放入本机队列，重连后按顺序补传。
+4. 管理员在 **Accounts** 确认账号，然后在 **Quotas** 查看。撤回授权用 `ai-monitor-agent unshare PROVIDER ACCOUNT_ID`。重连时再次核对授权，历史观测仍可审计。
+
+```sh
+ai-monitor-agent share codex ACCOUNT_ID
+ai-monitor-agent share claude ACCOUNT_UUID
+ai-monitor-agent share antigravity employee@example.org
+ai-monitor-agent statusline install
+ai-monitor-agent antigravity-statusline install
+ai-monitor-agent service install
+```
+
+Claude Code 的安装命令为每个配置目录分别备份状态栏设置。一个会话首次采集后会绑定当时的账号，后续发现登录身份改变就跳过该会话。如果多人或多个账号同时开着 Claude Code，给每个账号使用独立配置目录，让首次采集也能明确归属。采集命令仅处理本次启动时传入的额度字段，不执行原配置中的自定义脚本。运行 `ai-monitor-agent statusline uninstall` 可以恢复。Codex 支持 `CODEX_HOME`，Claude Code 支持 `CLAUDE_CONFIG_DIR`，Agent 状态目录可通过 `AICM_AGENT_DATA` 指定。[Claude Code 状态栏](https://code.claude.com/docs/en/statusline) · [Codex App Server](https://developers.openai.com/codex/app-server/)
+
+Antigravity 安装命令接入官方状态栏并保留内置显示。已自定义状态栏的用户可按需将下面的 `statusLine` 合并到 `~/.gemini/antigravity-cli/settings.json`。将示例的可执行文件路径替换为本机 Agent 的绝对路径。额度桶缺失、禁用或者字段超出有效范围时跳过该条观测。[Antigravity CLI 状态栏](https://antigravity.google/docs/cli/statusline/)
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "/opt/ai-monitor/bin/ai-monitor-agent antigravity-statusline",
+    "stack_with_default": true
+  }
+}
+```
+
+停止用户级自启用 `ai-monitor-agent service uninstall`。此命令保留既有设备配对、逐账号同意和离线队列。单次前台排查用 `ai-monitor-agent run`。同一个 Agent 数据目录只允许一个运行进程。状态栏安装与后台服务使用同一用户和数据目录。
+
+
+## 添加多个业务 Key
+
+在 **Accounts → Add account** 中选择厂商，为每个要观察的 Key 建一条含义清楚的记录。OpenAI 和 Anthropic 选择 Admin key，把报表凭据填到专用秘密输入框，另在 **Business API key ID** 填入要统计的公开标识。Key ID 与 Key 密文是两个不同字段。当厂商返回其他 Key 或没有标识的用量时，该次同步报错。组织级费用仅在组织级记录上展示，不能当成某个项目 Key 的余额。组织记录和同一组织的逐 Key 记录覆盖的数据可能重叠，应按查询口径查看。
+
+当一个 Pro 或 Team 对应一个 OpenAI API 组织和一个业务 Key 时，在 Hub 给它建一条账号记录。每条记录使用所属组织的 Admin Key 读取报表，用业务 Key ID 过滤用量，另用 Project ID 查询 Key 到期。Hub 每 5 分钟调度到期记录，OpenAI 成功同步的账号常规间隔约 1 小时。不同组织各自授权，员工设备在线状态不影响同步。
+
+在 OpenAI 的 Key 记录中填写 **Project ID**。Hub 用 Admin API 的只读 Key 元数据查询显示确切的到期时间、厂商确认无到期日或未知。现有逐 Key 记录可在 **OpenAI key monitoring** 补填。更换监控对象请新建一条账号记录，以保留原 Key 的历史归属。[官方 Key 元数据](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/subresources/api_keys/methods/retrieve)
+
+可选填写 **Monthly key budget (USD)**。Hub 以当前 UTC 月的逐 Key Costs 报表减预算，显示已发生费用和剩余预算，次月重新统计。它是监控配置中的预算，OpenAI 报表可能延迟。组织充值或赠额钱包可在该组织的 OpenAI 账号详情 **Organization credit snapshot** 中登记官方账单页的余额及下一笔额度到期时间，每次记录保留观测时间。到期后页面依然保留上次观测供查阅。若想查询钱包当前金额，请以组织账单页为准。[官方 Costs 报表](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)
+
+
+OpenRouter 的 **This key · total spend** 来自当前 Key 的 `GET /api/v1/key`。**Account wallet remaining** 和 **Key spend limit** 分别表示账户共享钱包与这把 Key 自身的限额。[OpenRouter Key 与余额字段](https://openrouter.ai/docs/api/reference/limits)
+
+## 零模型请求的验证边界
+
+- Hub 对原生厂商适配器使用方法、主机、路径白名单，连接前拒绝未列入的路由，拒绝重定向。模型生成、补全、嵌入、token 计数及通过报错探测余额的请求均不在白名单内。
+- Codex 使用初始化和账号只读 RPC。Claude Code 与 Antigravity 的采集命令只读标准输入，传往 Hub 的内容仅含授权账号信息和用量观测。Agent 不上传订阅 OAuth、会话 cookie、对话正文、工作目录或业务 API Key。
+- 测试使用模拟官方客户端、报表响应和本机 PostgreSQL。覆盖真实的设备配对、WebSocket 补传、撤权后过滤、跨设备隔离、按 Key 归属、未知值和真实零值、模型路由阻断。线上厂商界面与 API 契约可能变化；没有员工实号数据时，以这些可复现测试作为版本验收依据。
+
+## 二次开发
+
+Go 1.26、Node 22、pnpm 10.34.7、PostgreSQL 16 或 17。编译 Hub 前生成 Web 资源，Agent 可单独编译。
+
+```sh
+(cd web && corepack pnpm install --frozen-lockfile && corepack pnpm lint && corepack pnpm build)
+mkdir -p bin
+go build -o bin/ai-monitor ./cmd/ai-monitor
+go build -o bin/ai-monitor-agent ./cmd/ai-monitor-agent
+go vet ./...
+go test -race ./...
+```
+
+运行数据库集成测试时，用 `AICM_TEST_DATABASE_URL` 指向可创建临时测试数据库的本地 PostgreSQL 实例。主要入口是 `cmd/ai-monitor`、`cmd/ai-monitor-agent`、`internal/harness`、`internal/agenthub` 和 `internal/provider`。新增厂商报表时同时更新出站白名单和模拟测试。
+
+
+## 采集设计参考
+
+参考 CodexBar 的按账号展示用量窗口与重置时间，以及 ccusage 的本地优先采集。这里沿用 aicm 的设备配对和有确认的离线队列。Claude Code 和 Antigravity 由官方状态栏把额度数据交给 Agent，Antigravity 的本机采集文件按账号只保留最新观测，Agent 扫描后继续通过持久队列上报。Codex 额度通过当前客户端的只读账号接口获取。[CodexBar](https://github.com/steipete/CodexBar) · [ccusage](https://github.com/ccusage/ccusage)
+
+## 上游来源与许可证
+
+上游 Go 模块为 `github.com/atakanatamert/aicm@v0.1.0-rc.11`，Go 校验值为 `h1:bU1Ilp++isDmZQXeOVl6AuKty1QPfwTj8IY3dviXnk0=`。 [模块归档](https://pkg.go.dev/github.com/atakanatamert/aicm@v0.1.0-rc.11) · [Go 校验记录](https://sum.golang.org/lookup/github.com/atakanatamert/aicm@v0.1.0-rc.11)
+
+本仓库沿用上游 Sustainable Use License 1.0，保留原作者版权、第三方声明及商标说明。分发范围遵循许可证的免费、非商业条款。 [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [商标说明](TRADEMARKS.md)
+
+<details>
+<summary>完整厂商目录（由 Hub 自动生成）</summary>
+
+<!-- providers:start -->
+
+| Provider | Usage | Money out | Quota meters | Captured by | Links |
+| --- | --- | --- | --- | --- | --- |
+| OpenRouter | API | Manual | Account wallet remaining, This key · total spend, Key spend limit | API key | [Top up](https://openrouter.ai/settings/credits) · [Usage](https://openrouter.ai/activity) · [Docs](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) |
+| Anthropic API | API | Manual | – | Admin key | [Billing](https://platform.claude.com/settings/billing) · [Usage](https://platform.claude.com/usage) · [Docs](https://platform.claude.com/docs/en/build-with-claude/usage-cost-api) |
+| OpenAI API | API | Manual | Project API key expiry, Monthly key budget remaining (monitor) | Admin key | [Billing](https://platform.openai.com/settings/organization/billing/overview) · [Usage](https://platform.openai.com/usage) · [Docs](https://platform.openai.com/docs/api-reference/usage) |
+| xAI API | API | API | Prepaid credits | Admin key | [Billing](https://console.x.ai) · [Docs](https://docs.x.ai/developers/rest-api-reference/management/billing) |
+| DeepSeek | – | Manual | Topped-up balance (CNY), Granted balance (CNY), Topped-up balance (USD), Granted balance (USD) | API key | [Top up](https://platform.deepseek.com/top_up) · [Usage](https://platform.deepseek.com/usage) · [Docs](https://api-docs.deepseek.com/api/get-user-balance) |
+| Moonshot (Kimi) | – | Manual | Cash balance (USD), Voucher balance (USD), Cash balance (CNY), Voucher balance (CNY) | API key | [Top up](https://platform.moonshot.ai/console/pay) · [Docs](https://platform.kimi.ai/docs/api/balance) |
+| Z.ai GLM Coding Plan (unofficial endpoint) | – | Manual | Prompt window (5 h), Monthly tool calls, Credits | API key | [Billing](https://z.ai/manage-apikey/billing) · [Manage](https://z.ai/subscribe) |
+| Z.ai API (pay-as-you-go) (unofficial endpoint) | – | Manual | API balance (USD), API balance (CNY) | API key | [Billing](https://z.ai/manage-apikey/billing) · [Top up](https://z.ai/manage-apikey/billing) |
+| Google AI Studio (Gemini API) | – | Manual | Prepaid credits, Spend this month | API key | [Billing](https://aistudio.google.com/billing) · [Top up](https://aistudio.google.com/billing) · [Usage](https://aistudio.google.com/usage) · [Docs](https://ai.google.dev/gemini-api/docs/billing) |
+| TypeSafe (Jev) | – | Manual | Prepaid balance | API key | [Billing](https://console.typesafe.ai/) · [Top up](https://console.typesafe.ai/) · [Docs](https://docs.typesafe.ai/) |
+| GitHub Copilot | – | Manual | AI credits | API key | [Billing](https://github.com/settings/billing) · [Usage](https://github.com/settings/billing/usage) · [Manage](https://github.com/settings/copilot) · [Docs](https://docs.github.com/en/rest/billing/usage) |
+| Google Antigravity | Agent | Manual | – | Agent | [Docs](https://antigravity.google/docs/cli/statusline/) |
+| Claude (Pro / Max) | Agent | Manual | 5-hour limit, Weekly limit, Weekly limit (Opus), Weekly limit (Sonnet) | Agent | [Billing](https://claude.ai/settings/billing) · [Usage](https://claude.ai/settings/usage) · [Manage](https://claude.ai/settings/billing) |
+| ChatGPT (Plus / Pro, Codex) | Agent | Manual | 5-hour limit, Weekly limit, Codex credits | Agent | [Billing](https://chatgpt.com/#settings/Account) · [Usage](https://chatgpt.com/codex/settings/usage) · [Manage](https://chatgpt.com/#settings/Account) |
+| Google AI Pro / Ultra | – | Manual | – | Manual | [Billing](https://one.google.com/settings) · [Manage](https://one.google.com/settings) |
+| SuperGrok | – | Manual | – | Manual | [Billing](https://grok.com/plans) · [Manage](https://grok.com/plans) |
+| Cursor | – | Manual | – | Manual | [Billing](https://cursor.com/dashboard) · [Usage](https://cursor.com/dashboard) · [Manage](https://cursor.com/dashboard) |
+| Mistral | – | Manual | Balance | Manual | [Billing](https://admin.mistral.ai/organization/billing) · [Top up](https://admin.mistral.ai/organization/billing) · [Usage](https://console.mistral.ai/usage) |
+| Together AI | – | Manual | Balance | Manual | [Billing](https://api.together.ai/settings/organization/~current/billing) · [Top up](https://api.together.ai/settings/organization/~current/billing) |
+| Perplexity (API and Pro) | – | Manual | API balance | Manual | [Billing](https://console.perplexity.ai/project/billing) · [Top up](https://console.perplexity.ai/project/billing) · [Usage](https://console.perplexity.ai/project/billing) · [Manage](https://www.perplexity.ai/settings/account) |
+| Cohere | – | Manual | – | Manual | [Billing](https://dashboard.cohere.com/billing) · [Top up](https://dashboard.cohere.com/billing) · [Usage](https://dashboard.cohere.com/billing) |
+| Groq | – | Manual | Balance | Manual | [Billing](https://console.groq.com/settings/billing) · [Top up](https://console.groq.com/settings/billing) · [Usage](https://console.groq.com/settings/billing) |
+| Fireworks AI | – | Manual | Balance | Manual | [Billing](https://app.fireworks.ai/account/billing) · [Top up](https://app.fireworks.ai/account/billing) · [Usage](https://app.fireworks.ai/account/billing) |
+<!-- providers:end -->
+
+</details>

@@ -1,0 +1,8 @@
+.git
+.env
+.env.*
+.local
+deploy/k8s/overlays/local
+**/node_modules
+web/dist
+docs

@@ -1,0 +1,15 @@
+/dist/
+/bin/
+.env
+.env.*
+!.env.example
+/.local/
+node_modules/
+web/dist/*
+!web/dist/.keep
+*.test
+coverage.out
+/backups/
+/deploy/agent-release/*
+!/deploy/agent-release/.keep
+/deploy/k8s/overlays/local/

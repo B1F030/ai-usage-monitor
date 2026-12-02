@@ -1,0 +1,215 @@
+name: ci
+
+# Run validation manually on GitHub-hosted runners.
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the verified Agent packages when running on an agent-v tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: aicm
+          POSTGRES_PASSWORD: aicm
+          POSTGRES_DB: aicm
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aicm" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AICM_TEST_DATABASE_URL: postgres://aicm:aicm@localhost:5432/aicm?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - name: agent and hub cross-compile for every release target
+        run: |
+          AICM_AGENT_BUILD_VERSION="${GITHUB_SHA:0:12}" sh scripts/build-agent.sh
+          for t in linux/amd64 linux/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/ai-monitor
+          done
+      - name: Check Go formatting
+        run: test -z "$(gofmt -l cmd internal)"
+      - name: README providers table is current
+        run: go run ./cmd/ai-monitor providers --write README.md && git diff --exit-code README.md
+      - run: go test -race ./...
+      - name: sqlc generate leaves no diff
+        run: |
+          go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+          git diff --exit-code -- internal/db
+      - name: API codegen leaves no diff
+        run: |
+          go generate ./internal/httpapi ./internal/apiclient
+          git diff --exit-code -- internal/httpapi internal/apiclient
+      - name: migrations apply cleanly
+        run: |
+          go run ./cmd/ai-monitor migrate up
+          go run ./cmd/ai-monitor migrate status
+        env:
+          AICM_DATABASE_URL: postgres://aicm:aicm@localhost:5432/aicm?sslmode=disable
+          AICM_MASTER_KEY_FILE: ${{ runner.temp }}/aicm-master.key
+          AICM_MASTER_KEY_GENERATE: "true"
+
+      - name: Upload verified Agent builds
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-monitor-agent-${{ github.sha }}
+          path: dist/agent/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package and test the Agent installer
+        run: |
+          sh scripts/package-agent.sh
+          sh scripts/test-agent-installer.sh dist/agent-release
+      - name: Stage installer test assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-release
+          path: dist/agent-release/
+          if-no-files-found: error
+          retention-days: 1
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.7
+      - run: pnpm -C web install --frozen-lockfile
+      - run: pnpm -C web gen:api
+      - run: git diff --exit-code web/src/api/schema.d.ts
+      - run: pnpm -C web lint
+      - run: pnpm -C web build
+
+  openapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx -y @redocly/cli@2 lint api/openapi.yaml
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: fsfe/reuse-action@v5
+      - run: ./scripts/check-licenses.sh
+
+  kubernetes:
+    needs: go
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use an isolated kubeconfig
+        run: echo "KUBECONFIG=$RUNNER_TEMP/ai-monitor-kind.yaml" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-release
+          path: deploy/agent-release
+      - name: Build the Hub image and render the test overlay
+        run: |
+          kubectl kustomize deploy/k8s/overlays/example > /dev/null
+          chmod a+r deploy/agent-release/SHA256SUMS deploy/agent-release/ai-monitor-agent-*
+          docker build -t ai-monitor:local .
+      - name: Start the Hub with an external database in a temporary Kubernetes cluster
+        run: |
+          kind create cluster --name ai-monitor --wait 120s
+          kind load docker-image ai-monitor:local --name ai-monitor
+          kubectl create deployment smoke-postgres --image=postgres:17-alpine --port=5432
+          kubectl set env deployment/smoke-postgres POSTGRES_USER=aicm POSTGRES_PASSWORD=local-ci POSTGRES_DB=aicm
+          kubectl expose deployment smoke-postgres --port=5432
+          kubectl rollout status deployment/smoke-postgres --timeout=120s
+          timeout 60 bash -c 'until kubectl exec deployment/smoke-postgres -- pg_isready -h 127.0.0.1; do sleep 2; done'
+          kubectl create secret generic ai-monitor-secrets \
+            --from-literal=AICM_DATABASE_URL='postgres://aicm:local-ci@smoke-postgres:5432/aicm?sslmode=disable' \
+            --from-literal=AICM_MASTER_KEY="$(openssl rand -base64 32)"
+
+          mkdir -p deploy/k8s/overlays/ci
+          cat > deploy/k8s/overlays/ci/kustomization.yaml <<'EOF'
+          apiVersion: kustomize.config.k8s.io/v1beta1
+          kind: Kustomization
+          resources:
+            - ../../base
+          configMapGenerator:
+            - name: ai-monitor-config
+              behavior: merge
+              literals:
+                - AICM_AGENT_ASSETS_DIR=/opt/ai-monitor/agent-release
+          EOF
+          kubectl apply -k deploy/k8s/overlays/ci
+          kubectl rollout status deployment/ai-monitor-hub --timeout=180s
+      - name: Check Service readiness and enrollment-protected downloads
+        run: |
+          kubectl port-forward svc/ai-monitor-hub 18080:80 > "$RUNNER_TEMP/ai-monitor-port-forward.log" 2>&1 &
+          forward_pid=$!
+          trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:18080
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "$base/readyz"
+          curl --fail --silent --show-error "$base/api/agent/install.sh" -o /dev/null
+          test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' "$base/api/agent/release/SHA256SUMS")" = 401
+      - name: Show smoke test diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pod -l app.kubernetes.io/name=ai-monitor-hub || true
+          kubectl logs deployment/ai-monitor-hub || true
+
+  windows-installer:
+    needs: go
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-release
+          path: dist/agent-release
+      - shell: powershell
+        run: scripts/test-agent-installer.ps1 dist/agent-release
+
+  agent-release:
+    if: inputs.publish_release && startsWith(github.ref, 'refs/tags/agent-v')
+    needs: [go, web, openapi, licenses, kubernetes, windows-installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-release
+          path: dist/agent-release
+      - name: Publish the verified Agent packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if state=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json isDraft --jq .isDraft); then
+            test "$state" = true || exit 0
+          else
+            gh release create "$RELEASE_TAG" --repo "$GH_REPO" --verify-tag --draft --title "AI Usage Monitor Agent ${RELEASE_TAG#agent-}" --notes "Verify the downloaded archive against SHA256SUMS."
+          fi
+          gh release upload "$RELEASE_TAG" dist/agent-release/* --repo "$GH_REPO" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest

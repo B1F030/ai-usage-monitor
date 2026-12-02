@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: SUL-1.0
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/B1F030/ai-usage-monitor/internal/agent"
+	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
+	"github.com/B1F030/ai-usage-monitor/internal/sharing"
+)
+
+func employeeReporting(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 2 || (args[0] != "chatgpt" && args[0] != "claude" && args[0] != "antigravity") {
+		fmt.Fprintln(stderr, "use the reporting command from your signed-in cost platform")
+		return 2
+	}
+	if status := enroll(args[1:], stdout, stderr); status != 0 {
+		return status
+	}
+	dir, err := agent.DataDir()
+	if err == nil {
+		err = sharing.Allow(dir, agentlink.AccountRef{ProviderID: args[0], ExternalID: sharing.AllLocalAccounts}, time.Now())
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "recording local reporting consent:", err)
+		return 1
+	}
+	switch args[0] {
+	case "claude":
+		if status := statusline([]string{"install"}, stdout, stderr); status != 0 {
+			return status
+		}
+	case "antigravity":
+		if status := antigravityStatusline([]string{"install"}, stdout, stderr); status != 0 {
+			return status
+		}
+	}
+	if err := manageService("install"); err != nil {
+		fmt.Fprintln(stderr, "Device paired, but background reporting could not start. Retry with the recovery command in the cost platform:", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "Background reporting started. You can close this terminal.")
+	return 0
+}

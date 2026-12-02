@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: SUL-1.0
+
+// Package agentupdate defines and verifies the signed Agent release metadata.
+package agentupdate
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	Path          = "/api/agent/update/"
+	ManifestFile  = "agent-update.json"
+	MaxManifest   = 16 << 10
+	MaxArchive    = 100 << 20
+	signingDomain = "ai-monitor-agent-release-v1\n"
+)
+
+var releaseVersion = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
+type Release struct {
+	Sequence  uint64            `json:"sequence"`
+	Version   string            `json:"version"`
+	ExpiresAt time.Time         `json:"expires_at"`
+	Archives  map[string]string `json:"archives"` // archive file name to SHA-256
+}
+
+type signedRelease struct {
+	Release   json.RawMessage `json:"release"`
+	Signature []byte          `json:"signature"`
+}
+
+func ArchiveName(goos, goarch string) string {
+	switch goarch {
+	case "amd64", "arm64":
+	default:
+		return ""
+	}
+	prefix := "ai-monitor-agent-" + goos + "-" + goarch
+	switch goos {
+	case "darwin", "linux":
+		return prefix + ".tar.gz"
+	case "windows":
+		return prefix + ".zip"
+	default:
+		return ""
+	}
+}
+
+func (r Release) validate() error {
+	if r.Sequence == 0 || !releaseVersion.MatchString(r.Version) || r.ExpiresAt.IsZero() || len(r.Archives) != 6 {
+		return errors.New("invalid Agent release metadata")
+	}
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			digest := r.Archives[ArchiveName(goos, arch)]
+			decoded, err := hex.DecodeString(digest)
+			if err != nil || len(decoded) != sha256.Size || digest != strings.ToLower(digest) {
+				return errors.New("expected a SHA-256 for all six Agent platforms")
+			}
+		}
+	}
+	return nil
+}
+
+func Sign(release Release, key ed25519.PrivateKey) ([]byte, error) {
+	if err := release.validate(); err != nil {
+		return nil, err
+	}
+	if len(key) != ed25519.PrivateKeySize {
+		return nil, errors.New("invalid Agent release signing key")
+	}
+	body, err := json.Marshal(release)
+	if err != nil {
+		return nil, fmt.Errorf("encoding Agent release: %w", err)
+	}
+	signed, err := json.Marshal(signedRelease{
+		Release: body, Signature: ed25519.Sign(key, append([]byte(signingDomain), body...)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encoding signed Agent release: %w", err)
+	}
+	return signed, nil
+}
+
+// Read checks the metadata structure. The Hub uses it to match the served
+// artifacts, and Agents must use Verify before trusting the release.
+func Read(data []byte) (Release, error) {
+	_, release, err := parse(data)
+	return release, err
+}
+
+func Verify(data []byte, key ed25519.PublicKey, now time.Time) (Release, error) {
+	signed, release, err := parse(data)
+	if err != nil {
+		return Release{}, err
+	}
+	if len(key) != ed25519.PublicKeySize ||
+		!ed25519.Verify(key, append([]byte(signingDomain), signed.Release...), signed.Signature) {
+		return Release{}, errors.New("release signature verification failed")
+	}
+	if !now.Before(release.ExpiresAt) {
+		return Release{}, errors.New("release metadata expired")
+	}
+	return release, nil
+}
+
+func parse(data []byte) (signedRelease, Release, error) {
+	var signed signedRelease
+	var release Release
+	if len(data) > MaxManifest || json.Unmarshal(data, &signed) != nil ||
+		len(signed.Signature) != ed25519.SignatureSize || json.Unmarshal(signed.Release, &release) != nil {
+		return signedRelease{}, Release{}, errors.New("invalid signed Agent release metadata")
+	}
+	return signed, release, release.validate()
+}
+
+// HashArchive computes the release hash with the same size limit used by
+// clients and the Hub.
+func HashArchive(r io.Reader) (string, error) {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r, MaxArchive+1))
+	if err != nil {
+		return "", fmt.Errorf("reading Agent archive: %w", err)
+	}
+	if n <= 0 || n > MaxArchive {
+		return "", errors.New("invalid Agent archive size")
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func readLimited(r io.Reader, max int64) ([]byte, error) {
+	var buf bytes.Buffer
+	n, err := io.Copy(&buf, io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading Agent release: %w", err)
+	}
+	if n > max {
+		return nil, errors.New("release exceeded size limit")
+	}
+	return buf.Bytes(), nil
+}

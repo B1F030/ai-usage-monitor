@@ -1,0 +1,12 @@
+version = 1
+SPDX-PackageName = "ai-usage-monitor"
+SPDX-PackageDownloadLocation = "https://github.com/B1F030/ai-usage-monitor"
+
+# Source files carry their own one-line SPDX-License-Identifier header;
+# copyright comes from here so headers stay one line. Ported third-party code
+# is listed in THIRD_PARTY_NOTICES.md with its original notice.
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Atakan Atamert and aicm contributors"
+SPDX-License-Identifier = "SUL-1.0"

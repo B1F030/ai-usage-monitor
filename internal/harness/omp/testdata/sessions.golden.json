@@ -1,0 +1,106 @@
+[
+  {
+    "account": {
+      "provider_id": "deepseek",
+      "external_id": "key:a6f49ddedeebc46f"
+    },
+    "source": "omp",
+    "message_id": "sess-synthetic-0001:msg-a1",
+    "occurred_at": "2026-01-02T03:04:07.5Z",
+    "model": "deepseek-chat",
+    "input_tokens": 1200,
+    "output_tokens": 345,
+    "cache_read_tokens": 67,
+    "cache_write_tokens": 8,
+    "reasoning_tokens": 0,
+    "cost_micro": 12578,
+    "cost_currency": "USD",
+    "project": "synthetic"
+  },
+  {
+    "account": {
+      "provider_id": "anthropic",
+      "external_id": "key:b8a396dbd449816b"
+    },
+    "source": "omp",
+    "message_id": "sess-synthetic-0001:msg-a2",
+    "occurred_at": "2026-01-02T03:04:08Z",
+    "model": "claude-synthetic",
+    "input_tokens": 10,
+    "output_tokens": 20,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_micro": 2,
+    "cost_currency": "USD",
+    "project": "synthetic"
+  },
+  {
+    "account": {
+      "provider_id": "chatgpt",
+      "external_id": "acct-chatgpt-0001"
+    },
+    "source": "omp",
+    "message_id": "sess-synthetic-0001:msg-a3",
+    "occurred_at": "2026-01-02T03:04:08.5Z",
+    "model": "gpt-synthetic",
+    "input_tokens": 30,
+    "output_tokens": 40,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 0,
+    "project": "synthetic"
+  },
+  {
+    "account": {
+      "provider_id": "deepseek",
+      "external_id": "key:a6f49ddedeebc46f"
+    },
+    "source": "omp",
+    "message_id": "sess-synthetic-0001:2026-01-02T03:04:09Z",
+    "occurred_at": "2026-01-02T03:04:09Z",
+    "model": "deepseek-reasoner",
+    "input_tokens": 5,
+    "output_tokens": 6,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 0,
+    "project": "synthetic"
+  },
+  {
+    "account": {
+      "provider_id": "zai",
+      "external_id": "key:8fd2aa6cc58f32fa"
+    },
+    "source": "omp",
+    "message_id": "sess-synthetic-0001:msg-z1",
+    "occurred_at": "2026-01-02T03:04:09.7Z",
+    "model": "glm-4.6",
+    "input_tokens": 11,
+    "output_tokens": 7,
+    "cache_read_tokens": 3,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_micro": 100,
+    "cost_currency": "USD",
+    "project": "synthetic"
+  },
+  {
+    "account": {
+      "provider_id": "zai",
+      "external_id": "key:8fd2aa6cc58f32fa"
+    },
+    "source": "omp",
+    "message_id": "sess-synthetic-0001:mu-1",
+    "occurred_at": "2026-01-02T03:04:09.8Z",
+    "model": "glm-4.6",
+    "input_tokens": 40,
+    "output_tokens": 5,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 0,
+    "cost_micro": 20,
+    "cost_currency": "USD",
+    "project": "synthetic"
+  }
+]

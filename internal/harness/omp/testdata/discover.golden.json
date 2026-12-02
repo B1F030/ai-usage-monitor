@@ -1,0 +1,62 @@
+[
+  {
+    "ref": {
+      "provider_id": "anthropic",
+      "external_id": "key:b8a396dbd449816b"
+    },
+    "harness": "omp",
+    "label": "anthropic key …0001",
+    "auth_kind": "api_key",
+    "has_api_key": true
+  },
+  {
+    "ref": {
+      "provider_id": "chatgpt",
+      "external_id": "acct-chatgpt-0001"
+    },
+    "harness": "omp",
+    "label": "codex@example.com",
+    "auth_kind": "agent_capture",
+    "has_api_key": false
+  },
+  {
+    "ref": {
+      "provider_id": "claude",
+      "external_id": "acct-claude-0001"
+    },
+    "harness": "omp",
+    "label": "claude@example.com",
+    "auth_kind": "agent_capture",
+    "has_api_key": false
+  },
+  {
+    "ref": {
+      "provider_id": "deepseek",
+      "external_id": "key:a6f49ddedeebc46f"
+    },
+    "harness": "omp",
+    "label": "deepseek key …0002",
+    "auth_kind": "api_key",
+    "has_api_key": true
+  },
+  {
+    "ref": {
+      "provider_id": "zai",
+      "external_id": "key:8fd2aa6cc58f32fa"
+    },
+    "harness": "omp",
+    "label": "zai key …0003",
+    "auth_kind": "api_key",
+    "has_api_key": true
+  },
+  {
+    "ref": {
+      "provider_id": "zai-api",
+      "external_id": "key:8fd2aa6cc58f32fa"
+    },
+    "harness": "omp",
+    "label": "zai-api key …0003",
+    "auth_kind": "api_key",
+    "has_api_key": true
+  }
+]
