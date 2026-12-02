@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: SUL-1.0
 
-// Command ai-usage-monitor-release signs a packaged Agent release offline.
+// Command ai-usage-monitor-release prepares Agent upgrade metadata.
 package main
 
 import (
@@ -32,15 +32,31 @@ func run() error {
 	version := flag.String("version", "", "build version embedded in the Agent")
 	sequence := flag.Uint64("sequence", 0, "increasing release number embedded in the Agent")
 	expires := flag.String("expires-at", "", "manifest expiration (RFC3339)")
+	github := flag.Bool("github", false, "prepare metadata for a stable immutable GitHub Release")
+	sequenceOnly := flag.Bool("sequence-only", false, "print the GitHub release sequence and exit")
 	flag.Parse()
 
-	key, err := loadKey(*keyPath)
-	if err != nil {
-		return err
-	}
-	if *public {
-		fmt.Println(base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)))
-		return nil
+	var key ed25519.PrivateKey
+	if *github {
+		var err error
+		*sequence, err = agentupdate.GitHubSequence(*version)
+		if err != nil {
+			return err
+		}
+		if *sequenceOnly {
+			fmt.Println(*sequence)
+			return nil
+		}
+	} else {
+		var err error
+		key, err = loadKey(*keyPath)
+		if err != nil {
+			return err
+		}
+		if *public {
+			fmt.Println(base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)))
+			return nil
+		}
 	}
 	expiration, err := time.Parse(time.RFC3339, *expires)
 	if err != nil || !expiration.After(time.Now()) {
@@ -64,12 +80,17 @@ func run() error {
 			release.Archives[name] = hash
 		}
 	}
-	manifest, err := agentupdate.Sign(release, key)
+	var manifest []byte
+	if *github {
+		manifest, err = agentupdate.GitHubManifest(release)
+	} else {
+		manifest, err = agentupdate.Sign(release, key)
+	}
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(*assets, agentupdate.ManifestFile), append(manifest, '\n'), 0644); err != nil { //nolint:gosec // signed release is public metadata
-		return fmt.Errorf("writing signed Agent manifest: %w", err)
+	if err := os.WriteFile(filepath.Join(*assets, agentupdate.ManifestFile), append(manifest, '\n'), 0644); err != nil { //nolint:gosec // release metadata is public
+		return fmt.Errorf("writing Agent manifest: %w", err)
 	}
 	return nil
 }

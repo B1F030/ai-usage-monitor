@@ -22,7 +22,11 @@ docker push "$HUB_IMAGE"
 
 镜像内的安装包目录为 `/opt/ai-monitor/agent-release`。在部署配置中设置 `AICM_AGENT_ASSETS_DIR` 后，Hub 会校验压缩包，并向持有有效短期配对令牌的设备提供下载。也可以单独部署 Hub，再在设备上从源码构建 Agent。
 
-### 签名与灰度
+### 升级与灰度
+
+从官方 GitHub 不可变 Release 下载该版本的 `agent-update.json`、`SHA256SUMS` 和六个压缩包，放入 `deploy/agent-release/` 再构建 Hub。需要从集群外访问的设备时，将 `/api/agent/update` 路由到 Hub。官方 Agent 只在发现新版本时访问 `api.github.com` 核对 Release 的不可变状态和压缩包哈希，设备凭据只发往配对的 Hub。
+
+自建部署也可使用离线签名。下面的步骤用于这种发布方式。
 
 签名在受控发布环境中执行。将 Ed25519 PKCS#8 PEM 私钥路径放入 `AICM_AGENT_SIGNING_KEY_FILE`。每次发布使用递增的 `AICM_AGENT_RELEASE_SEQUENCE` 和未来的 RFC3339 过期时间 `AICM_AGENT_UPDATE_EXPIRES_AT`。
 
@@ -40,7 +44,7 @@ cp dist/agent-release/agent-update.json dist/agent-release/SHA256SUMS \
 
 签名清单、六个压缩包和 `SHA256SUMS` 必须来自同一次打包。构建只嵌入签名公钥，私钥留在发布环境。先给试用设备安装包含公钥的版本，再发布相同公钥签名、序号更高的版本。
 
-Hub 默认关闭自动升级。`AICM_AGENT_UPDATE_MACHINES` 可以设为逗号分隔的设备 ID 或 `all`。Hub 核验设备凭据，Agent 校验签名与包哈希。启动失败会恢复上一版。已成功升级的设备若需要回退到旧源码，需用更高的序号重新构建并签名。
+Hub 默认关闭自动升级。`AICM_AGENT_UPDATE_MACHINES` 可以设为逗号分隔的设备 ID 或 `all`。Hub 核验设备凭据，Agent 按构建时选定的来源校验包。启动失败会恢复上一版。已成功升级的设备若需要回退到旧源码，需用更高版本重新发布。
 
 ## 配置连接与入口
 

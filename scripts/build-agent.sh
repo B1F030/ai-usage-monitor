@@ -5,12 +5,20 @@ set -eu
 build_version=${AICM_AGENT_BUILD_VERSION:-dev}
 release_sequence=${AICM_AGENT_RELEASE_SEQUENCE:-}
 public_key=${AICM_AGENT_UPDATE_PUBLIC_KEY:-}
+repository=${AICM_AGENT_UPDATE_GITHUB_REPO:-}
 case "$build_version" in
     *[!A-Za-z0-9._-]*) echo 'Invalid Agent build version' >&2; exit 1 ;;
 esac
 version_package=github.com/B1F030/ai-usage-monitor/internal/version
 flags="-X $version_package.Version=$build_version"
-if [ -n "$release_sequence$public_key" ]; then
+if [ -n "$repository" ]; then
+    case "$repository" in
+        *[!A-Za-z0-9/._-]*) echo 'Invalid GitHub release repository' >&2; exit 1 ;;
+    esac
+    [ -z "$release_sequence$public_key" ] || { echo 'Choose one Agent update trust source' >&2; exit 1; }
+    release_sequence=$(go run ./cmd/ai-usage-monitor-release -github -sequence-only -version "$build_version")
+    flags="$flags -X $version_package.AgentReleaseSequence=$release_sequence -X $version_package.AgentUpdateRepository=$repository"
+elif [ -n "$release_sequence$public_key" ]; then
     case "$release_sequence" in
         ''|0|0*|*[!0-9]*) echo 'Set a positive Agent release sequence' >&2; exit 1 ;;
     esac

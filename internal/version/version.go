@@ -11,9 +11,10 @@ const HubBinary = "aum"
 // Version is set at build time with -ldflags "-X github.com/B1F030/ai-usage-monitor/internal/version.Version=v1.2.3".
 var Version = "dev"
 
-// AgentUpdateKey and AgentReleaseSequence are set when building a managed
-// Agent. The release signing key never ships with the Agent or Hub.
+// Managed builds embed a release sequence and one trust source: an offline
+// signing public key or the repository for immutable GitHub releases.
 var AgentUpdateKey string
+var AgentUpdateRepository string
 var AgentReleaseSequence = "0"
 
 // AgentBinary is the agent's executable name.

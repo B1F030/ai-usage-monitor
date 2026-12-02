@@ -36,7 +36,11 @@ jobs:
       - run: go vet ./...
       - name: agent and hub cross-compile for every release target
         run: |
-          AICM_AGENT_BUILD_VERSION="${GITHUB_SHA:0:12}" sh scripts/build-agent.sh
+          if [[ "$GITHUB_REF" == refs/tags/agent-v* ]]; then
+            AICM_AGENT_BUILD_VERSION="${GITHUB_REF_NAME#agent-}" AICM_AGENT_UPDATE_GITHUB_REPO="$GITHUB_REPOSITORY" sh scripts/build-agent.sh
+          else
+            AICM_AGENT_BUILD_VERSION="${GITHUB_SHA:0:12}" sh scripts/build-agent.sh
+          fi
           for t in linux/amd64 linux/arm64; do
             GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/ai-usage-monitor
           done
@@ -74,6 +78,11 @@ jobs:
       - name: Package and test the Agent installer
         run: |
           sh scripts/package-agent.sh
+          if [[ "$GITHUB_REF" == refs/tags/agent-v* ]]; then
+            go run ./cmd/ai-usage-monitor-release -github -version "${GITHUB_REF_NAME#agent-}" \
+              -expires-at "$(date -u -d '+365 days' +%FT%TZ)"
+            test -s dist/agent-release/agent-update.json
+          fi
           sh scripts/test-agent-installer.sh dist/agent-release
       - name: Stage installer test assets
         uses: actions/upload-artifact@v4
@@ -212,4 +221,6 @@ jobs:
             gh release create "$RELEASE_TAG" --repo "$GH_REPO" --verify-tag --draft --title "AI Usage Monitor Agent ${RELEASE_TAG#agent-}" --notes "Verify the downloaded archive against SHA256SUMS."
           fi
           gh release upload "$RELEASE_TAG" dist/agent-release/* --repo "$GH_REPO" --clobber
+          gh api "repos/$GH_REPO/immutable-releases" --jq '.enabled' | grep -qx true
           gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '.immutable' | grep -qx true

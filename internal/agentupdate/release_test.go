@@ -9,7 +9,9 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,7 +82,7 @@ func TestStageChecksDigestAndExtractsOnlyAgent(t *testing.T) {
 		_, _ = w.Write(archive)
 	}))
 	defer hub.Close()
-	client, err := NewClient(hub.URL, "test-org", "test-device", make(ed25519.PublicKey, ed25519.PublicKeySize))
+	client, err := NewClient(hub.URL, "test-org", "test-device", make(ed25519.PublicKey, ed25519.PublicKeySize), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,12 +113,72 @@ func TestAgentUpdateDoesNotFollowRedirect(t *testing.T) {
 		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer hub.Close()
-	client, err := NewClient(hub.URL, "test-org", "test-device", make(ed25519.PublicKey, ed25519.PublicKeySize))
+	client, err := NewClient(hub.URL, "test-org", "test-device", make(ed25519.PublicKey, ed25519.PublicKeySize), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.Latest(t.Context()); err == nil {
 		t.Fatal("returned an update from a redirect")
+	}
+}
+
+type updateTransport func(*http.Request) (*http.Response, error)
+
+func (f updateTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestGitHubReleaseTrust(t *testing.T) {
+	release := testRelease(time.Now().Add(time.Hour))
+	release.Version = "v0.1.3"
+	release.Sequence = 1<<20 | 3
+	manifest, err := GitHubManifest(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(manifest); err != nil {
+		t.Fatal(err)
+	}
+	client, err := NewClient("https://hub.example", "test-org", "test-device", nil, "example/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		name      string
+		immutable bool
+		alter     bool
+		wantError bool
+	}{
+		{name: "published", immutable: true},
+		{name: "mutable", wantError: true},
+		{name: "different digest", immutable: true, alter: true, wantError: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			client.http.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() != "https://api.github.com/repos/example/project/releases/tags/agent-v0.1.3" ||
+					r.Header.Get("Authorization") != "" || r.Header.Get("X-AI-Monitor-Org") != "" {
+					t.Fatal("verification must be scoped to the configured repository without device credentials")
+				}
+				var assets []map[string]string
+				for name, digest := range release.Archives {
+					if scenario.alter {
+						digest = strings.Repeat("b", 64)
+					}
+					assets = append(assets, map[string]string{"name": name, "digest": "sha256:" + digest})
+				}
+				body, err := json.Marshal(map[string]any{"tag_name": "agent-v0.1.3", "immutable": scenario.immutable, "assets": assets})
+				if err != nil {
+					return nil, err
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
+			})
+			if err := client.verifyGitHubRelease(t.Context(), release); (err != nil) != scenario.wantError {
+				t.Fatalf("verifyGitHubRelease() = %v, want error %v", err, scenario.wantError)
+			}
+		})
+	}
+
+	release.Sequence++
+	if _, err := GitHubManifest(release); err == nil {
+		t.Fatal("accepted a sequence that does not match the tag version")
 	}
 }
 

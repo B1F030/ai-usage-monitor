@@ -14,7 +14,7 @@ import (
 	"github.com/B1F030/ai-usage-monitor/internal/agentupdate"
 )
 
-// Updates serves precisely the bundle named by the signed manifest. A URL
+// Updates serves precisely the bundle named by the release manifest. A URL
 // from one release cannot accidentally download another during a rollout.
 func (b *Bundle) Updates(dir string, authorize Authorize) (http.Handler, error) {
 	root, err := os.OpenRoot(dir)
@@ -29,10 +29,10 @@ func (b *Bundle) Updates(dir string, authorize Authorize) (http.Handler, error) 
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("inspecting signed Agent manifest: %w", err)
+		return nil, fmt.Errorf("inspecting Agent manifest: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Size() > agentupdate.MaxManifest {
-		return nil, errors.New("invalid signed Agent manifest file")
+		return nil, errors.New("invalid Agent manifest file")
 	}
 	manifest, err := io.ReadAll(io.LimitReader(file, agentupdate.MaxManifest+1))
 	if err != nil {
@@ -44,7 +44,7 @@ func (b *Bundle) Updates(dir string, authorize Authorize) (http.Handler, error) 
 	}
 	for name, item := range b.archives {
 		if release.Archives[name] != item.digest {
-			return nil, errors.New("signed Agent release does not match the installed archives")
+			return nil, errors.New("Agent release manifest does not match the installed archives")
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

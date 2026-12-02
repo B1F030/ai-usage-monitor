@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -23,23 +25,27 @@ import (
 )
 
 type Client struct {
-	hub   *url.URL
-	org   string
-	token string
-	key   ed25519.PublicKey
-	http  *http.Client
+	hub        *url.URL
+	org        string
+	token      string
+	key        ed25519.PublicKey
+	repository string
+	http       *http.Client
 }
 
-func NewClient(hub, org, token string, key ed25519.PublicKey) (*Client, error) {
+var githubRepository = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+
+func NewClient(hub, org, token string, key ed25519.PublicKey, repository string) (*Client, error) {
 	base, err := url.Parse(hub)
 	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" ||
 		base.ForceQuery || base.Fragment != "" || !safeScheme(base) {
 		return nil, errors.New("updates require a paired HTTPS Hub or loopback HTTP")
 	}
-	if org == "" || token == "" || len(key) != ed25519.PublicKeySize {
+	if org == "" || token == "" || (repository == "" && len(key) != ed25519.PublicKeySize) ||
+		(repository != "" && (len(key) != 0 || !githubRepository.MatchString(repository))) {
 		return nil, errors.New("update credentials are incomplete")
 	}
-	return &Client{hub: base, org: org, token: token, key: key, http: &http.Client{
+	return &Client{hub: base, org: org, token: token, key: key, repository: repository, http: &http.Client{
 		Timeout:       3 * time.Minute,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
@@ -66,7 +72,63 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
+	if c.repository != "" {
+		release, err := readGitHubManifest(data)
+		if err == nil && !time.Now().Before(release.ExpiresAt) {
+			return Release{}, errors.New("release metadata expired")
+		}
+		return release, err
+	}
 	return Verify(data, c.key, time.Now())
+}
+
+func (c *Client) verifyGitHubRelease(ctx context.Context, release Release) error {
+	sequence, err := GitHubSequence(release.Version)
+	if err != nil || sequence != release.Sequence {
+		return errors.New("GitHub Agent release version and sequence do not match")
+	}
+	tag := "agent-" + release.Version
+	endpoint := "https://api.github.com/repos/" + c.repository + "/releases/tags/" + tag
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("preparing GitHub release verification: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("checking immutable GitHub release: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("checking immutable GitHub release: GitHub HTTP %d", res.StatusCode)
+	}
+	data, err := readLimited(res.Body, 256<<10)
+	if err != nil {
+		return err
+	}
+	var published struct {
+		Tag        string `json:"tag_name"`
+		Immutable  bool   `json:"immutable"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+		Assets     []struct {
+			Name   string `json:"name"`
+			Digest string `json:"digest"`
+		} `json:"assets"`
+	}
+	if json.Unmarshal(data, &published) != nil || published.Tag != tag || !published.Immutable || published.Draft || published.Prerelease {
+		return errors.New("expected an immutable, published GitHub Agent release")
+	}
+	verified := make(map[string]bool, len(release.Archives))
+	for _, asset := range published.Assets {
+		if digest, ok := release.Archives[asset.Name]; ok && asset.Digest == "sha256:"+digest {
+			verified[asset.Name] = true
+		}
+	}
+	if len(verified) != len(release.Archives) {
+		return errors.New("GitHub Agent release archives do not match the Hub manifest")
+	}
+	return nil
 }
 
 func (c *Client) get(ctx context.Context, parts ...string) (*http.Response, error) {
@@ -95,6 +157,11 @@ func (c *Client) Stage(ctx context.Context, release Release, dir string) (string
 		return "", errors.New("unsupported Agent update platform")
 	}
 	digest := release.Archives[name]
+	if c.repository != "" {
+		if err := c.verifyGitHubRelease(ctx, release); err != nil {
+			return "", err
+		}
+	}
 	res, err := c.get(ctx, digest, name)
 	if err != nil {
 		return "", err

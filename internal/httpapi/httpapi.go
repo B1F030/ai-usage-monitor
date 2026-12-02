@@ -70,7 +70,7 @@ type Deps struct {
 	Settings       *settings.Service
 	Channels       *notify.ChannelService
 	Install        http.Handler // bootstrap scripts and enrollment-protected archives
-	AgentUpdates   http.Handler // signed releases for authenticated devices
+	AgentUpdates   http.Handler // releases for authenticated devices
 	ReportingToken string       // authenticates private employee reporting routes
 	// MCP serves the MCP tools at /mcp when set.
 	MCP http.Handler

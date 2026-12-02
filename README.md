@@ -49,9 +49,9 @@ go run ./cmd/ai-usage-monitor serve
 
 通过集成应用安装、配对并启动后台服务的 Agent 可以检查已配对 Hub 的签名版本，保留设备配对、共享授权和待发送数据。首次连上 Hub 后检查一次，之后每 30–35 分钟检查一次。新版无法连回 Hub 时，后台服务会恢复上一版。
 
-支持 macOS、Linux 和 Windows。已有旧版 Agent 需要执行一次包含更新公钥的安装命令。独立运行 `aum-agent run` 的安装使用手动升级。 [签名与灰度](deploy/k8s/README.md#签名与灰度)
+支持 macOS、Linux 和 Windows。`v0.1.2` 及更早版本需要重新执行一次安装命令，托管服务才会开始自动检查更新。独立运行 `aum-agent run` 的安装使用手动升级。 [升级与灰度](deploy/k8s/README.md#升级与灰度)
 
-Hub 从 `AICM_AGENT_ASSETS_DIR` 读取带签名的发布包，通过 `AICM_AGENT_UPDATE_MACHINES` 选择参与更新的设备。设备使用配对地址检查更新，并以预置公钥验证发布。签名私钥由维护者保管。
+Hub 从 `AICM_AGENT_ASSETS_DIR` 读取发布包，通过 `AICM_AGENT_UPDATE_MACHINES` 选择参与更新的设备。官方 Agent 从配对的 Hub 获取清单和压缩包，并以 GitHub 不可变 Release 记录的 SHA-256 校验制品。自建部署也可选用自己的离线签名。
 
 ### 管理员发布 Agent 安装包
 
@@ -79,7 +79,7 @@ macOS 与 Linux 的安装目录为 `~/.local/bin`，上面的命令会把它加�
 
 重新运行命令可安装新版本。更新 Windows 上运行中的 Agent 前，先停止当前 Agent 进程。已安装后台服务的设备可在更新后运行 `aum-agent service install` 加载新版本。
 
-GitHub Actions 验证由维护者手动触发。选择 `agent-v` 标签并显式设置 `publish_release` 后，验证通过的安装包会上传到 GitHub Release。
+GitHub Actions 验证由维护者手动触发。在启用不可变发布的仓库选择 `agent-vMAJOR.MINOR.PATCH` 标签并设置 `publish_release`，验证通过的安装包和升级清单会上传到 GitHub Release。
 
 ### 卸载
 

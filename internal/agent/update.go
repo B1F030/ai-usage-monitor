@@ -10,7 +10,7 @@ import (
 )
 
 // UpdateClient uses the enrollment already saved on this device.
-func UpdateClient(dataDir string, key ed25519.PublicKey) (*agentupdate.Client, error) {
+func UpdateClient(dataDir string, key ed25519.PublicKey, repository string) (*agentupdate.Client, error) {
 	cfg, err := Load(dataDir)
 	if err != nil {
 		return nil, err
@@ -19,5 +19,5 @@ func UpdateClient(dataDir string, key ed25519.PublicKey) (*agentupdate.Client, e
 	if err != nil {
 		return nil, fmt.Errorf("reading Agent update device credential: %w", err)
 	}
-	return agentupdate.NewClient(cfg.HubURL, cfg.OrgID, token, key)
+	return agentupdate.NewClient(cfg.HubURL, cfg.OrgID, token, key, repository)
 }

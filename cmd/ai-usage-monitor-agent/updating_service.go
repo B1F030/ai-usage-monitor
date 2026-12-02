@@ -44,7 +44,7 @@ type updatingService struct {
 }
 
 func serviceRunner(executable string) string {
-	if version.AgentUpdateKey != "" && serviceProfile(executable) != "" {
+	if (version.AgentUpdateKey != "" || version.AgentUpdateRepository != "") && serviceProfile(executable) != "" {
 		return "service-run"
 	}
 	return "run"
@@ -70,12 +70,12 @@ func managedService(ctx context.Context, stderr io.Writer) error {
 	}
 	key, err := base64.StdEncoding.Strict().DecodeString(version.AgentUpdateKey)
 	sequence, sequenceErr := strconv.ParseUint(version.AgentReleaseSequence, 10, 64)
-	if err != nil || len(key) != ed25519.PublicKeySize || sequenceErr != nil || sequence == 0 {
+	if err != nil || sequenceErr != nil || sequence == 0 {
 		fmt.Fprintln(stderr, "Agent update trust configuration is invalid")
 		return runUnmanagedFallback(ctx, stderr)
 	}
 	dataDir := filepath.Dir(exe)
-	source, err := agent.UpdateClient(dataDir, ed25519.PublicKey(key))
+	source, err := agent.UpdateClient(dataDir, ed25519.PublicKey(key), version.AgentUpdateRepository)
 	if err != nil {
 		fmt.Fprintln(stderr, "Agent updates unavailable:", err)
 		return runUnmanagedFallback(ctx, stderr)
@@ -206,7 +206,7 @@ func checkReleaseBinary(ctx context.Context, executable string, release agentupd
 	defer cancel()
 	out, err := exec.CommandContext(ctx, executable, "release-version").Output() //nolint:gosec // binary passed signature and SHA-256 validation
 	if err != nil || strings.TrimSpace(string(out)) != fmt.Sprintf("%s %d", release.Version, release.Sequence) {
-		return errors.New("signed Agent archive does not contain the expected version")
+		return errors.New("verified Agent archive does not contain the expected version")
 	}
 	return nil
 }

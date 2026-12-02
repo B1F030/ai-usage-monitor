@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ const (
 )
 
 var releaseVersion = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+var githubVersion = regexp.MustCompile(`^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)
 
 type Release struct {
 	Sequence  uint64            `json:"sequence"`
@@ -94,11 +96,55 @@ func Sign(release Release, key ed25519.PrivateKey) ([]byte, error) {
 	return signed, nil
 }
 
-// Read checks the metadata structure. The Hub uses it to match the served
-// artifacts, and Agents must use Verify before trusting the release.
+// Read checks the metadata structure so the Hub can match its local archives.
 func Read(data []byte) (Release, error) {
+	if release, err := readGitHubManifest(data); err == nil {
+		return release, nil
+	}
 	_, release, err := parse(data)
 	return release, err
+}
+
+// GitHubSequence converts the stable release tag's version into a monotonic
+// number. The Agent checks this before using the rollback supervisor.
+func GitHubSequence(version string) (uint64, error) {
+	parts := githubVersion.FindStringSubmatch(version)
+	if parts == nil {
+		return 0, errors.New("expected a stable Agent version vMAJOR.MINOR.PATCH")
+	}
+	var sequence uint64
+	for _, part := range parts[1:] {
+		value, err := strconv.ParseUint(part, 10, 20)
+		if err != nil {
+			return 0, err
+		}
+		sequence = sequence<<20 | value
+	}
+	if sequence == 0 {
+		return 0, errors.New("Agent release sequence must be positive")
+	}
+	return sequence, nil
+}
+
+func readGitHubManifest(data []byte) (Release, error) {
+	var release Release
+	if len(data) > MaxManifest || json.Unmarshal(data, &release) != nil {
+		return Release{}, errors.New("invalid GitHub Agent release metadata")
+	}
+	sequence, err := GitHubSequence(release.Version)
+	if err != nil || release.Sequence != sequence {
+		return Release{}, errors.New("GitHub Agent release version and sequence do not match")
+	}
+	return release, release.validate()
+}
+
+func GitHubManifest(release Release) ([]byte, error) {
+	data, err := json.Marshal(release)
+	if err != nil {
+		return nil, fmt.Errorf("encoding GitHub Agent release: %w", err)
+	}
+	_, err = readGitHubManifest(data)
+	return data, err
 }
 
 func Verify(data []byte, key ed25519.PublicKey, now time.Time) (Release, error) {
