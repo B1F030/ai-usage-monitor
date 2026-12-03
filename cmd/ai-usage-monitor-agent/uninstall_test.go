@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/cursor"
 	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
@@ -68,6 +69,7 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 	write(filepath.Join(docs, "LICENSE"), "notice")
 	write(filepath.Join(data, "machine.token"), "fixture-token")
 	write(filepath.Join(profile, "spool", "events"), "pending fixture")
+	write(filepath.Join(profile, cursor.ManagedCLIDirectory, "CodexBarCLI"), "managed Cursor helper")
 	for _, version := range []string{"1", "2", ".stage-pending"} {
 		write(filepath.Join(profile, updateDirectory, version, "ai-monitor-agent"), "managed worker")
 	}
@@ -75,7 +77,7 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 	write(filepath.Join(data, "claude-statuslines", fmt.Sprintf("%x.json", sha256.Sum256([]byte(claude)))), `{"type":"command","command":"original-statusline"}`)
 	write(anti, wrapper(gone, "antigravity-statusline"))
 	for _, path := range []string{
-		filepath.Join(bin, "codex"), filepath.Join(home, ".codex", "auth.json"),
+		filepath.Join(bin, "codex"), filepath.Join(bin, "codexbar"), filepath.Join(home, ".codex", "auth.json"),
 		filepath.Join(claude, "credentials"), filepath.Join(docs, "notes"), filepath.Join(custom, "other-app"),
 	} {
 		write(path, "keep")
@@ -86,6 +88,7 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 	write(filepath.Join(custom, "machine.token"), "fixture-token")
 	write(filepath.Join(custom, "claude-sessions", "session.json"), "fixture-session")
 	write(filepath.Join(custom, "agent.log"), "fixture-log")
+	write(filepath.Join(custom, cursor.ManagedCLIDirectory, "CodexBarCLI"), "managed Cursor helper")
 
 	for pass := range 2 {
 		paths, err := findInstallations(home, config, "", custom)
@@ -108,13 +111,13 @@ func TestUninstallOwnsOnlyAgentFilesAndHooks(t *testing.T) {
 		}
 	}
 	for _, path := range []string{legacy, originalAgent, newAgent, previousName, newData, data, profile, filepath.Join(docs, "LICENSE"),
-		filepath.Join(custom, "machine.token"), filepath.Join(custom, "claude-sessions"), filepath.Join(custom, "agent.log")} {
+		filepath.Join(custom, "machine.token"), filepath.Join(custom, "claude-sessions"), filepath.Join(custom, "agent.log"), filepath.Join(custom, cursor.ManagedCLIDirectory)} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("agent artifact remains at %s: %v", path, err)
 		}
 	}
 	for _, path := range []string{
-		filepath.Join(bin, "codex"), filepath.Join(home, ".codex", "auth.json"),
+		filepath.Join(bin, "codex"), filepath.Join(bin, "codexbar"), filepath.Join(home, ".codex", "auth.json"),
 		filepath.Join(claude, "credentials"), filepath.Join(docs, "notes"), filepath.Join(custom, "other-app"),
 	} {
 		if content, err := os.ReadFile(path); err != nil || string(content) != "keep" {

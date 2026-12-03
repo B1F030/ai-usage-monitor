@@ -31,7 +31,7 @@ func TestDiscoverAndScanOnlyAfterLocalConsent(t *testing.T) {
 		now.Format(time.RFC3339), email, now.Add(time.Hour).Format(time.RFC3339))
 	calls := filepath.Join(dir, "calls")
 	t.Setenv("CURSOR_TEST_CALLS", calls)
-	script := "#!/bin/sh\n[ \"$*\" = 'usage --provider cursor --source auto --format json' ] || exit 2\n" +
+	script := "#!/bin/sh\n[ \"$1\" != --version ] || exit 0\n[ \"$*\" = 'usage --provider cursor --source auto --format json' ] || exit 2\n" +
 		"printf 'query\\n' >> \"$CURSOR_TEST_CALLS\"\nprintf %s '" + data + "'\n"
 	if err := os.WriteFile(filepath.Join(dir, "codexbar"), []byte(script), 0700); err != nil {
 		t.Fatal(err)

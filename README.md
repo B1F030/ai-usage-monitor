@@ -135,7 +135,11 @@ Antigravity 安装命令接入官方状态栏并保留内置显示。已自定�
 
 ### Cursor 个人订阅与团队席位
 
-在已登录 Cursor 的 macOS 或 Linux 设备安装 CodexBar CLI，确认 `codexbar` 在终端的 PATH 中。先用下面的命令确认当前账号的邮箱和用量可以读取。配对后授权想上报的订阅邮箱，再启动后台服务。
+在已登录 Cursor 的 macOS 或 Linux 设备上执行门户生成的 Cursor 上报命令。Agent 会查找现有的 CodexBar CLI，包括常用的用户安装目录、Homebrew 目录，以及 macOS 的 CodexBar.app 内置 CLI。找不到可运行的 CLI 时，安装命令会从 GitHub Releases 下载固定版本并校验 SHA-256，保存到该上报配置目录。后台采集沿用相同的查找方式。
+
+下载失败时，也可以在本机手动安装 CodexBar CLI，再从门户重新生成上报命令。卸载 Agent 会删除它安装在上报目录内的 CLI。你自行安装的 CodexBar 由原安装方式管理。
+
+独立部署时，可用下面的命令验证已安装的 CodexBar 能读取用量，并在配对后授权指定订阅邮箱。
 
 ```sh
 codexbar usage --provider cursor --source auto --format json

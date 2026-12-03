@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"time"
@@ -18,8 +19,15 @@ func employeeReporting(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "use the reporting command from the portal where you signed in")
 		return 2
 	}
+	dir, err := agent.DataDir()
+	if err != nil {
+		fmt.Fprintln(stderr, "locating local reporting data:", err)
+		return 1
+	}
 	if args[0] == cursor.ID {
-		if err := cursor.CheckAvailable(); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		if err := cursor.PrepareCLI(ctx, dir, stdout); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -27,11 +35,7 @@ func employeeReporting(args []string, stdout, stderr io.Writer) int {
 	if status := enroll(args[1:], stdout, stderr); status != 0 {
 		return status
 	}
-	dir, err := agent.DataDir()
-	if err == nil {
-		err = sharing.Allow(dir, agentlink.AccountRef{ProviderID: args[0], ExternalID: sharing.AllLocalAccounts}, time.Now())
-	}
-	if err != nil {
+	if err := sharing.Allow(dir, agentlink.AccountRef{ProviderID: args[0], ExternalID: sharing.AllLocalAccounts}, time.Now()); err != nil {
 		fmt.Fprintln(stderr, "recording local reporting consent:", err)
 		return 1
 	}

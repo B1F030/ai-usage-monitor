@@ -10,7 +10,6 @@ import (
 	"errors"
 	"net/mail"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -33,17 +32,6 @@ type Harness struct {
 func New(dir string) *Harness { return &Harness{dir: dir} }
 func (*Harness) ID() string   { return ID }
 
-// CheckAvailable checks the dependency without starting it or using a session.
-func CheckAvailable() error {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return errors.New("Cursor reporting requires CodexBar CLI on macOS or Linux")
-	}
-	if _, err := exec.LookPath("codexbar"); err != nil {
-		return errors.New("install CodexBar CLI and make codexbar available on PATH before enabling Cursor reporting")
-	}
-	return nil
-}
-
 func (h *Harness) Discover(ctx context.Context) ([]agentlink.DiscoveredAccount, error) {
 	grants, err := sharing.Load(h.dir)
 	if err != nil {
@@ -53,7 +41,7 @@ func (h *Harness) Discover(ctx context.Context) ([]agentlink.DiscoveredAccount, 
 		return nil, nil
 	}
 	if time.Now().After(h.nextPoll) {
-		account, reports, err := readUsage(ctx)
+		account, reports, err := readUsage(ctx, h.dir)
 		h.nextPoll = time.Now().Add(pollInterval)
 		if err == nil {
 			h.account, h.reports = account, reports
@@ -101,18 +89,19 @@ func (h *Harness) Scan(_ context.Context, cursors harness.Cursors) (harness.Batc
 	return batch, nil
 }
 
-func readUsage(ctx context.Context) (agentlink.DiscoveredAccount, []agentlink.MeterReport, error) {
-	if err := CheckAvailable(); err != nil {
+func readUsage(ctx context.Context, dataDir string) (agentlink.DiscoveredAccount, []agentlink.MeterReport, error) {
+	binary, err := findCLI(ctx, dataDir)
+	if err != nil {
 		return agentlink.DiscoveredAccount{}, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "codexbar", "usage", "--provider", ID, "--source", "auto", "--format", "json")
+	cmd := exec.CommandContext(ctx, binary, "usage", "--provider", ID, "--source", "auto", "--format", "json") //nolint:gosec // executable is selected from the user's installation or the verified release
 	var output usageOutput
 	cmd.Stdout = &output
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
-		return agentlink.DiscoveredAccount{}, nil, errors.New("Cursor usage unavailable from CodexBar CLI")
+		return agentlink.DiscoveredAccount{}, nil, errors.New("CodexBar could not read Cursor usage; sign in to Cursor on this device and confirm Cursor usage is available in CodexBar")
 	}
 	return decode(output.buf.Bytes())
 }

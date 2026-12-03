@@ -71,7 +71,7 @@ func manageService(action string) error {
 			return err
 		}
 		settings = append(settings, serviceSetting{"AICM_AGENT_DATA", dataDir}, serviceSetting{"AICM_AGENT_HOME", clientHome})
-		for _, key := range []string{"PATH", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		for _, key := range []string{"PATH", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CODEXBAR_CONFIG", "XDG_CONFIG_HOME"} {
 			if value := os.Getenv(key); value != "" {
 				settings = append(settings, serviceSetting{key, value})
 			}

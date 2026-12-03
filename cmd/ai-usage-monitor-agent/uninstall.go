@@ -17,6 +17,7 @@ import (
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
 	"github.com/B1F030/ai-usage-monitor/internal/agentupdate"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/claudecode"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/cursor"
 	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
 
@@ -264,7 +265,7 @@ func removeInstallations(paths installations) error {
 		for _, name := range []string{
 			"machine.token", "machine-id", "cursors.json", "runner.lock", "spool", "sharing",
 			"claude-statuslines", "statusline.json", "claude-statusline.jsonl", "claude-sessions",
-			"antigravity-snapshots", "antigravity-statusline.jsonl", "agent.log",
+			"antigravity-snapshots", "antigravity-statusline.jsonl", "agent.log", cursor.ManagedCLIDirectory,
 		} {
 			if err := os.RemoveAll(filepath.Join(paths.customData, name)); err != nil {
 				customErrors = append(customErrors, err)
