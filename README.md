@@ -108,6 +108,8 @@ export PATH="$PWD/bin:$PATH"
 3. 为已安装的 Claude Code 或 Antigravity CLI 接入状态栏，再运行 `aum-agent service install`。macOS 使用用户级 launchd，Linux 需要 systemd 用户会话，Windows 使用当前用户的登录计划任务。服务在用户登录时自动启动，关闭终端后继续上报。Hub 暂时不可达时，Agent 将已采集数据放入本机队列，重连后按顺序补传。
 4. 管理员在 **Accounts** 确认账号，然后在 **Quotas** 查看。撤回授权用 `aum-agent unshare PROVIDER ACCOUNT_ID`。重连时再次核对授权，历史观测仍可审计。
 
+Agent 启动后立即尝试采集和上报，随后对齐到每小时的 `:00`、`:05`、`:10` 等时间点。例如 `13:11` 启动，之后在 `13:15`、`13:20` 处理下一轮。Codex 和 Cursor CLI 在这些时间点做只读额度查询，失败时延后重试。Claude Code、Antigravity 和 Cursor App 只上报客户端新写入的用量数据。门户的最近上报时间以 Hub 实际收到新数据的时间为准。
+
 ```sh
 aum-agent share codex ACCOUNT_ID
 aum-agent share claude ACCOUNT_UUID
@@ -149,7 +151,7 @@ aum-agent share cursor subscriber@example.org
 aum-agent cursor-setup
 ```
 
-CLI 模式在 Agent 启动后读取一次，随后约每 15 分钟读取一份 Cursor 用量快照。App 模式跟随 CodexBar 的刷新和回调频率。上报当前登录会话的订阅邮箱、提供方返回的额度百分比和重置时间。同一邮箱无法区分不同团队工作区。额度周期来自提供方记录。订阅价格、续费日期和下次扣费时间仍以账单页为准。CodexBar CLI 只读查询用量，Hub 不接收 Cursor 登录凭据。[CodexBar CLI 安装](https://github.com/steipete/CodexBar/blob/main/docs/cli.md#install) · [Cursor 额度来源](https://github.com/steipete/CodexBar/blob/main/docs/cursor.md)
+CLI 模式在 Agent 启动后读取一次，随后在每 5 分钟的时间点读取 Cursor 用量快照。App 模式在同一时间点读取 CodexBar 回调留下的新读数。上报当前登录会话的订阅邮箱、提供方返回的额度百分比和重置时间。同一邮箱无法区分不同团队工作区。额度周期来自提供方记录。订阅价格、续费日期和下次扣费时间仍以账单页为准。CodexBar CLI 只读查询用量，Hub 不接收 Cursor 登录凭据。[CodexBar CLI 安装](https://github.com/steipete/CodexBar/blob/main/docs/cli.md#install) · [Cursor 额度来源](https://github.com/steipete/CodexBar/blob/main/docs/cursor.md)
 
 ## 添加多个业务 Key
 

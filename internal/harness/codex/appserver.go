@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	pollInterval   = 15 * time.Minute
+	pollInterval   = agentlink.DefaultScanInterval
 	pollTimeout    = 20 * time.Second
 	appServerBin   = "codex"
 	appServerBinID = "app-server"
@@ -30,7 +30,7 @@ const (
 
 var errCodexNotFound = errors.New("codex not found")
 
-// PollInterval is the minimum gap between app-server reads.
+// PollInterval is the cadence for app-server reads.
 func (h *Harness) PollInterval() time.Duration { return pollInterval }
 
 // Poll reads fresh quota windows for an explicitly shared login. It never handles credentials itself: the

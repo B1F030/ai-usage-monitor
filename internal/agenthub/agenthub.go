@@ -44,7 +44,6 @@ var (
 const (
 	pingInterval    = 30 * time.Second
 	pingTimeout     = 10 * time.Second
-	scanInterval    = 60
 	lastSeenRefresh = time.Minute
 )
 
@@ -325,7 +324,7 @@ func (h *Hub) Config(ctx context.Context, orgID, machineID string) (agentlink.Ag
 	}
 	cfg := agentlink.AgentConfig{
 		Accounts:            make([]agentlink.AccountConfig, 0, len(rows)),
-		ScanIntervalSeconds: scanInterval,
+		ScanIntervalSeconds: int(agentlink.DefaultScanInterval / time.Second),
 	}
 	for _, a := range rows {
 		if a.ExternalID == nil {

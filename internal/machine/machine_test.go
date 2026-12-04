@@ -205,8 +205,8 @@ func TestEnrollAndReconnect(t *testing.T) {
 	if w.MachineID == "" || !strings.HasPrefix(w.MachineToken, agentlink.MachineTokenPrefix) {
 		t.Fatalf("welcome = %+v, want machine id and machine token", w)
 	}
-	if w.Config.ScanIntervalSeconds != 60 {
-		t.Errorf("scan interval = %d, want 60", w.Config.ScanIntervalSeconds)
+	if w.Config.ScanIntervalSeconds != 300 {
+		t.Errorf("scan interval = %d, want 300", w.Config.ScanIntervalSeconds)
 	}
 
 	rows, err := db.New(f.pool).ListMachines(ctx, f.orgID)

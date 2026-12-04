@@ -50,7 +50,7 @@ func TestSetupChecksAndPinsTheCursorExecutable(t *testing.T) {
 	if err := CheckCLI(t.Context(), selected); err == nil {
 		t.Fatal("accepted an account without quota")
 	}
-	script(now.Add(-2*pollInterval), quota)
+	script(now.Add(-2*maxSampleAge), quota)
 	if err := CheckCLI(t.Context(), selected); err == nil {
 		t.Fatal("accepted stale quota")
 	}
@@ -103,6 +103,9 @@ func TestDiscoverAndScanOnlyAfterLocalConsent(t *testing.T) {
 	accounts, err := h.Discover(ctx)
 	if err != nil || len(accounts) != 1 || accounts[0].Label != email || accounts[0].HasAPIKey {
 		t.Fatalf("incorrect Cursor account: %v %v", accounts, err)
+	}
+	if next := h.nextPoll; next.IsZero() || !next.Equal(next.Truncate(5*time.Minute)) || time.Until(next) > 5*time.Minute {
+		t.Fatalf("Cursor poll is not scheduled at the next five-minute boundary: %v", next)
 	}
 	batch, err := h.Scan(ctx, nil)
 	if err != nil || len(batch.Meters) != 2 || len(batch.Usage) != 0 {

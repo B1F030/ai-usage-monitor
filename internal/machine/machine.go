@@ -31,9 +31,6 @@ import (
 // constant and version.Name only.
 const repoPath = "atakanatamert/aicm"
 
-// scanIntervalSeconds is how often the hub asks an agent to scan harnesses.
-const scanIntervalSeconds = 60
-
 // ErrNotFound means the org has no such machine or enrollment token.
 var ErrNotFound = errors.New("not found")
 
@@ -339,7 +336,10 @@ func (s *Service) authenticateMachineToken(ctx context.Context, hello agentlink.
 }
 
 func agentConfig() agentlink.AgentConfig {
-	return agentlink.AgentConfig{Accounts: []agentlink.AccountConfig{}, ScanIntervalSeconds: scanIntervalSeconds}
+	return agentlink.AgentConfig{
+		Accounts:            []agentlink.AccountConfig{},
+		ScanIntervalSeconds: int(agentlink.DefaultScanInterval / time.Second),
+	}
 }
 
 // CreateEnrollToken creates a universal token and its install commands.

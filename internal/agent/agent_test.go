@@ -15,8 +15,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -348,14 +350,72 @@ func usageEnvelopeCount(h *fakeHub) int {
 
 type recordingPoller struct {
 	fakeHarness
-	polled []agentlink.AccountConfig
+	polled    []agentlink.AccountConfig
+	pollTimes []string
+	failPoll  int
 }
 
-func (*recordingPoller) PollInterval() time.Duration { return time.Minute }
+func (*recordingPoller) PollInterval() time.Duration { return agentlink.DefaultScanInterval }
 
 func (h *recordingPoller) Poll(_ context.Context, cfg agentlink.AgentConfig) ([]agentlink.MeterReport, error) {
 	h.polled = cfg.Accounts
+	h.pollTimes = append(h.pollTimes, time.Now().UTC().Format("15:04:05"))
+	if h.failPoll == len(h.pollTimes) {
+		return nil, errors.New("quota query failed")
+	}
 	return nil, nil
+}
+
+func TestPollAndStatusAlignAfterStartup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		midnight := time.Now().Truncate(24 * time.Hour)
+		time.Sleep(time.Until(midnight.Add(13*time.Hour + 11*time.Minute)))
+		dir := t.TempDir()
+		ref := agentlink.AccountRef{ProviderID: "chatgpt", ExternalID: "acct-1"}
+		if err := sharing.Allow(dir, ref, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		poller := &recordingPoller{fakeHarness: fakeHarness{id: "codex"}, failPoll: 4}
+		a, err := New(dir, []harness.Harness{poller}, testLogger())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.scanLoop(ctx)
+		}()
+		time.Sleep(50 * time.Minute)
+		cancel()
+		<-done
+
+		wantPollTimes := []string{"13:11:00", "13:15:00", "13:20:00", "13:25:00", "13:55:00", "14:00:00"}
+		if !slices.Equal(poller.pollTimes, wantPollTimes) {
+			t.Fatalf("poll times = %v, want %v", poller.pollTimes, wantPollTimes)
+		}
+		pending, err := a.spool.Pending()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var statusTimes []string
+		for _, e := range pending {
+			if e.Type != agentlink.TypeStatus {
+				continue
+			}
+			status, err := agentlink.Decode[agentlink.Status](e)
+			if err != nil || len(status.Harnesses) != 1 {
+				t.Fatalf("invalid status: %v %v", status, err)
+			}
+			statusTimes = append(statusTimes, status.Harnesses[0].LastScanAt.UTC().Format("15:04:05"))
+		}
+		wantStatusTimes := []string{"13:11:00", "13:15:00", "13:20:00", "13:25:00", "13:30:00",
+			"13:35:00", "13:40:00", "13:45:00", "13:50:00", "13:55:00", "14:00:00"}
+		if !slices.Equal(statusTimes, wantStatusTimes) {
+			t.Fatalf("status times = %v, want %v", statusTimes, wantStatusTimes)
+		}
+	})
 }
 
 func TestScanKeepsToolGrantsIndependent(t *testing.T) {

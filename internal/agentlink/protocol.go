@@ -27,6 +27,8 @@ const (
 	MaxMessageBytes = 1 << 20
 	// MaxBatchItems caps usage events or meter reports in one message.
 	MaxBatchItems = 1000
+	// DefaultScanInterval is the cadence for agent reporting.
+	DefaultScanInterval = 5 * time.Minute
 )
 
 // Type names a message.
@@ -100,7 +102,7 @@ type AgentConfig struct {
 	// Accounts the hub knows for this org, keyed by AccountRef. The agent
 	// drops data for dismissed accounts and sends pending ones as usual.
 	Accounts []AccountConfig `json:"accounts"`
-	// ScanInterval is how often harnesses are scanned (seconds).
+	// ScanIntervalSeconds is the wall-clock cadence for harness scans.
 	ScanIntervalSeconds int `json:"scan_interval_seconds"`
 }
 

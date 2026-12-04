@@ -32,9 +32,7 @@ import (
 )
 
 const (
-	defaultScanInterval = 60 * time.Second
-
-	statusInterval      = 5 * time.Minute
+	statusInterval      = agentlink.DefaultScanInterval
 	defaultPollInterval = 15 * time.Minute
 	maxPollInterval     = time.Hour
 
@@ -101,7 +99,7 @@ func New(dataDir string, hs []harness.Harness, log *slog.Logger) (*Agent, error)
 		cursorPending: make(map[string]struct{}),
 		current: agentlink.AgentConfig{
 			Accounts:            []agentlink.AccountConfig{},
-			ScanIntervalSeconds: int(defaultScanInterval / time.Second),
+			ScanIntervalSeconds: int(agentlink.DefaultScanInterval / time.Second),
 		},
 	}
 	cfg, err := Load(dataDir)
@@ -419,7 +417,9 @@ func (a *Agent) scanLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		timer := time.NewTimer(a.scanInterval())
+		interval := a.scanInterval()
+		nextScan := time.Now().Truncate(interval).Add(interval)
+		timer := time.NewTimer(time.Until(nextScan))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -446,7 +446,7 @@ func (a *Agent) scanOnce(ctx context.Context) {
 	a.pollHarnesses(ctx, accounts)
 	if !time.Now().Before(a.nextStatus) {
 		a.sendStatus()
-		a.nextStatus = time.Now().Add(statusInterval)
+		a.nextStatus = time.Now().Truncate(statusInterval).Add(statusInterval)
 	}
 	a.flush(ctx)
 }
@@ -574,25 +574,21 @@ func (a *Agent) pollHarnesses(ctx context.Context, accounts []agentlink.Discover
 		reports, err := p.Poll(ctx, cfg)
 		if err != nil {
 			a.log.Warn("polling harness failed", "harness", id, "err", err)
-			base := a.pollInterval[id]
-			if base <= 0 {
-				base = p.PollInterval()
-			}
-			if base <= 0 {
-				base = defaultPollInterval
-			}
-			a.pollInterval[id] = min(base*2, maxPollInterval)
-		} else {
-			if err := a.spoolMeters(id, reports); err != nil {
-				a.log.Warn("spooling poll failed", "harness", id, "err", err)
-			}
-			interval := p.PollInterval()
-			if interval <= 0 {
-				interval = defaultPollInterval
-			}
-			a.pollInterval[id] = interval
+			base := max(a.pollInterval[id], p.PollInterval(), defaultPollInterval)
+			backoff := min(base*2, maxPollInterval)
+			a.pollInterval[id] = backoff
+			a.nextPoll[id] = time.Now().Add(backoff)
+			continue
 		}
-		a.nextPoll[id] = time.Now().Add(a.pollInterval[id])
+		if err := a.spoolMeters(id, reports); err != nil {
+			a.log.Warn("spooling poll failed", "harness", id, "err", err)
+		}
+		interval := p.PollInterval()
+		if interval <= 0 {
+			interval = defaultPollInterval
+		}
+		delete(a.pollInterval, id)
+		a.nextPoll[id] = time.Now().Truncate(interval).Add(interval)
 	}
 }
 
@@ -731,11 +727,11 @@ func (a *Agent) setConfig(cfg agentlink.AgentConfig) {
 	a.current = cfg
 }
 
-// scanInterval is the hub's scan interval, defaulting to 60 s.
+// scanInterval is the hub's scan cadence, defaulting to five minutes.
 func (a *Agent) scanInterval() time.Duration {
 	seconds := a.config().ScanIntervalSeconds
 	if seconds <= 0 {
-		return defaultScanInterval
+		return agentlink.DefaultScanInterval
 	}
 	return time.Duration(seconds) * time.Second
 }

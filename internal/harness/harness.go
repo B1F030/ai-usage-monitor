@@ -37,8 +37,8 @@ type Harness interface {
 // Poller is implemented by harnesses that actively fetch meters, such as
 // Codex's app-server read or the opt-in Claude usage poll.
 type Poller interface {
-	// PollInterval is the minimum gap between polls. The agent never calls
-	// Poll more often, and backs off further after errors.
+	// PollInterval is the wall-clock cadence after the first poll. The agent
+	// backs off after errors.
 	PollInterval() time.Duration
 	// Poll fetches meters for the accounts in cfg it is allowed to poll
 	// (opt-in polls check AccountConfig.AllowUnofficial).

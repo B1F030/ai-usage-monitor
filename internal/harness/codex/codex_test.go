@@ -185,6 +185,9 @@ func TestAppServerGolden(t *testing.T) {
 	fixed := time.Date(2026, 3, 4, 10, 5, 0, 0, time.UTC)
 	h := New(home)
 	h.now = func() time.Time { return fixed }
+	if got := h.PollInterval(); got != 5*time.Minute {
+		t.Fatalf("Codex poll interval = %v, want five minutes", got)
+	}
 
 	got, err := h.Poll(context.Background(), agentlink.AgentConfig{Accounts: []agentlink.AccountConfig{{Ref: agentlink.AccountRef{ProviderID: providerID, ExternalID: testAccountID}, Status: "active"}}})
 	if err != nil {

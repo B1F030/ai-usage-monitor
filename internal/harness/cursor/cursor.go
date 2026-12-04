@@ -21,7 +21,12 @@ import (
 )
 
 const ID = "cursor"
-const pollInterval = 15 * time.Minute
+
+const (
+	pollInterval = agentlink.DefaultScanInterval
+	retryDelay   = 15 * time.Minute
+	maxSampleAge = 15 * time.Minute
+)
 
 type Harness struct {
 	dir      string
@@ -51,13 +56,16 @@ func (h *Harness) Discover(ctx context.Context) ([]agentlink.DiscoveredAccount, 
 			return nil, err
 		}
 		h.account, h.reports = account, reports
-	} else if time.Now().After(h.nextPoll) {
+	} else if !time.Now().Before(h.nextPoll) {
 		account, reports, err := readUsage(ctx, h.dir)
-		h.nextPoll = time.Now().Add(pollInterval)
 		if err == nil {
 			h.account, h.reports = account, reports
-		} else if h.account.Ref.ExternalID == "" {
-			return nil, err
+			h.nextPoll = time.Now().Truncate(pollInterval).Add(pollInterval)
+		} else {
+			h.nextPoll = time.Now().Add(retryDelay)
+			if h.account.Ref.ExternalID == "" {
+				return nil, err
+			}
 		}
 	}
 	if !grants.Allows(h.account.Ref, time.Time{}) {
@@ -128,7 +136,7 @@ func CheckCLI(ctx context.Context, binary string) error {
 		return fmt.Errorf("reading Cursor quota: %w", err)
 	}
 	if len(reports) == 0 || reports[0].Reading.CapturedAt.After(time.Now().Add(time.Minute)) ||
-		time.Since(reports[0].Reading.CapturedAt) > pollInterval {
+		time.Since(reports[0].Reading.CapturedAt) > maxSampleAge {
 		return errors.New("CodexBar returned no recent Cursor quota readings")
 	}
 	return nil
