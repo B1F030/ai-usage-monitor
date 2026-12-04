@@ -109,7 +109,7 @@ func pinnedAsset(platform, cpu string) (releaseAsset, error) {
 	}
 }
 
-// PrepareCLI runs only during interactive Cursor setup, before enrollment.
+// PrepareCLI runs only during Cursor setup, outside the background polling loop.
 // Background scans find an existing executable and never install software.
 func PrepareCLI(ctx context.Context, dataDir string, progress io.Writer) error {
 	asset, err := pinnedAsset(runtime.GOOS, runtime.GOARCH)

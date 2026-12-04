@@ -1,0 +1,10 @@
+{
+  "account": "subscriber@example.org",
+  "event": "usage_updated",
+  "provider": "cursor",
+  "timestamp": "2026-12-04T09:21:02Z",
+  "usagePercent": 0.25,
+  "windowMinutes": 10080,
+  "resetAt": "2026-12-09T03:30:00Z",
+  "secondaryUsagePercent": 0.8
+}

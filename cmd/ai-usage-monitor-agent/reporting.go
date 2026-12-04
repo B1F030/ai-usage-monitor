@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"time"
@@ -24,14 +23,6 @@ func employeeReporting(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "locating local reporting data:", err)
 		return 1
 	}
-	if args[0] == cursor.ID {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		if err := cursor.PrepareCLI(ctx, dir, stdout); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-	}
 	if status := enroll(args[1:], stdout, stderr); status != 0 {
 		return status
 	}
@@ -40,6 +31,8 @@ func employeeReporting(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch args[0] {
+	case cursor.ID:
+		return setupCursorReporting(dir, false, stdout, stderr)
 	case "claude":
 		if status := statusline([]string{"install"}, stdout, stderr); status != 0 {
 			return status

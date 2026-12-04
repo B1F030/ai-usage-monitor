@@ -43,6 +43,7 @@ Commands:
   share PROVIDER ID     authorize this account on this device
   unshare PROVIDER ID   withdraw consent and stop sending its readings
   antigravity-statusline install|uninstall  configure passive capture for Antigravity CLI
+  cursor-setup          check Cursor collection and restart its paired background service
   statusline            Claude Code statusline wrapper (called by Claude Code)
   statusline install    route Claude Code's statusline through the wrapper
   statusline uninstall  restore the original statusline
@@ -68,8 +69,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	if len(args) == 1 && (args[0] == "statusline" || args[0] == "antigravity-statusline") {
-		if code, ran := runUpdatedStatusline(args[0], stdout, stderr); ran {
+	if len(args) == 1 && (args[0] == "statusline" || args[0] == "antigravity-statusline") ||
+		len(args) == 2 && args[0] == "cursor-hook" {
+		if code, ran := runUpdatedCallback(args, stdout, stderr); ran {
 			return code
 		}
 	}
@@ -84,6 +86,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return enroll(args[1:], stdout, stderr)
 	case "reporting":
 		return employeeReporting(args[1:], stdout, stderr)
+	case "cursor-setup":
+		return cursorSetupCommand(args[1:], stdout, stderr)
+	case "cursor-hook":
+		return cursorHookCommand(args[1:], stderr)
 	case "run":
 		return runAgent(args[1:], stderr)
 	case "service-run":

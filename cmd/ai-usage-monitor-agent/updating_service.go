@@ -412,9 +412,8 @@ func runServiceWorker(stdout, stderr io.Writer) int {
 	return runReporting(ctx, enrollFlags{}, stderr, func() { _, _ = fmt.Fprintln(stdout, readyMessage) })
 }
 
-// The paths saved in Claude Code and Antigravity continue to point to the
-// launcher. Forward only the existing statusline callback to the active build.
-func runUpdatedStatusline(command string, stdout, stderr io.Writer) (int, bool) {
+// Local tool callbacks keep pointing to the launcher across Agent updates.
+func runUpdatedCallback(args []string, stdout, stderr io.Writer) (int, bool) {
 	executable, err := os.Executable()
 	if err != nil || serviceRunner(executable) != "service-run" {
 		return 0, false
@@ -432,7 +431,7 @@ func runUpdatedStatusline(command string, stdout, stderr io.Writer) (int, bool) 
 	worker := filepath.Join(releaseDir(dir, state.Active), agentupdate.ExecutableName())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, worker, command) //nolint:gosec // committed release, existing statusline command
+	cmd := exec.CommandContext(ctx, worker, args...) //nolint:gosec // committed release, allowlisted callbacks
 	cmd.Env = append(os.Environ(), "AICM_AGENT_DATA="+dataDir)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 	if err := cmd.Start(); err != nil {

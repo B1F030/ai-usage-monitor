@@ -23,6 +23,7 @@ import (
 
 	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
 	"github.com/B1F030/ai-usage-monitor/internal/harness"
+	"github.com/B1F030/ai-usage-monitor/internal/meter"
 	"github.com/B1F030/ai-usage-monitor/internal/sharing"
 )
 
@@ -279,6 +280,48 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestCursorReceiptRequiresGrantedMeterAndHubAcknowledgement(t *testing.T) {
+	dir := t.TempDir()
+	ref := agentlink.AccountRef{ProviderID: "cursor", ExternalID: "subscriber@example.org"}
+	start := time.Now().UTC()
+	if err := sharing.Allow(dir, ref, start); err != nil {
+		t.Fatal(err)
+	}
+	h := &fakeHarness{
+		id:       "cursor",
+		accounts: []agentlink.DiscoveredAccount{{Ref: ref, Harness: "cursor", AuthKind: "agent_capture"}},
+		reports: []agentlink.MeterReport{{Account: ref,
+			Def:     meter.Def{Key: "included", Label: "Included usage", Unit: meter.UnitPercent, ResetKind: meter.ResetFixed},
+			Reading: meter.Reading{Key: "included", Used: new(25.0), CapturedAt: start, Source: meter.SourceAPI},
+		}},
+	}
+	token := agentlink.NewToken(agentlink.EnrollTokenPrefix)
+	hub := newFakeHub(t, token)
+	hub.reset(false)
+	srv := startHub(t, hub)
+	a, err := New(dir, []harness.Harness{h}, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enroll(t, a, srv, hub, token)
+	cancel, done := startAgent(t, a)
+	defer stopAgent(t, cancel, done)
+	waitFor(t, "a pending Cursor meter", func() bool {
+		for _, envelope := range hub.envelopeSnapshot() {
+			if envelope.Type == agentlink.TypeMeters {
+				return true
+			}
+		}
+		return false
+	})
+	if CursorReceivedSince(dir, start) {
+		t.Fatal("unacknowledged Cursor meter was marked as received")
+	}
+	hub.reset(true)
+	hub.closeConnections()
+	waitFor(t, "the Cursor Hub receipt", func() bool { return CursorReceivedSince(dir, start) })
 }
 
 // distinctUsageIDs returns the set of usage envelope ids received.

@@ -5,6 +5,7 @@ package cursor
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,57 @@ import (
 )
 
 const email = "subscriber@example.org"
+
+func TestSetupChecksAndPinsTheCursorExecutable(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("CodexBar CLI is supported on macOS and Linux")
+	}
+	dir := t.TempDir()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	executable := filepath.Join(bin, "codexbar-checked")
+	alias := filepath.Join(bin, "codexbar")
+	now := time.Now().UTC()
+	script := func(observed time.Time, quota string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"provider":"cursor","usage":{"updatedAt":%q,"accountEmail":%q%s}}`,
+			observed.Format(time.RFC3339), email, quota)
+		if err := os.WriteFile(executable, []byte("#!/bin/sh\n[ \"$1\" != --version ] || exit 0\nprintf %s '"+data+"'\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(executable, alias); err != nil {
+		t.Fatal(err)
+	}
+	const quota = `,"primary":{"usedPercent":23}`
+	script(now, "")
+	selected, err := SetupCLI(t.Context(), dir, io.Discard)
+	resolved, resolveErr := filepath.EvalSymlinks(executable)
+	if err != nil || resolveErr != nil || selected != resolved {
+		t.Fatalf("selected executable %q, expected %q: %v %v", selected, resolved, err, resolveErr)
+	}
+	if err := CheckCLI(t.Context(), selected); err == nil {
+		t.Fatal("accepted an account without quota")
+	}
+	script(now.Add(-2*pollInterval), quota)
+	if err := CheckCLI(t.Context(), selected); err == nil {
+		t.Fatal("accepted stale quota")
+	}
+	script(now, quota)
+	if err := CheckCLI(t.Context(), selected); err != nil {
+		t.Fatal(err)
+	}
+	if err := UseCLI(dir, selected); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	_, reports, err := readUsage(t.Context(), dir)
+	if err != nil || len(reports) != 1 || *reports[0].Reading.Used != 23 {
+		t.Fatalf("background read did not use the checked executable: %v %v", reports, err)
+	}
+}
 
 func TestDiscoverAndScanOnlyAfterLocalConsent(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {

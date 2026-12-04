@@ -79,6 +79,13 @@ func uninstallAgent() error {
 	if err := stopAgentProcesses(paths.executables); err != nil {
 		return fmt.Errorf("stopping agent processes: %w", err)
 	}
+	for _, dir := range append(slices.Clone(paths.dataDirs), paths.customData) {
+		if dir != "" {
+			if err := cursor.RemoveAppHook(dir); err != nil {
+				return fmt.Errorf("removing Cursor App reporting hook: %w", err)
+			}
+		}
+	}
 	if err := restoreStatuslines(paths, home, clientHome); err != nil {
 		return fmt.Errorf("restoring tool settings: %w", err)
 	}

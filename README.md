@@ -135,19 +135,21 @@ Antigravity 安装命令接入官方状态栏并保留内置显示。已自定�
 
 ### Cursor 个人订阅与团队席位
 
-在已登录 Cursor 的 macOS 或 Linux 设备上执行门户生成的 Cursor 上报命令。Agent 会查找现有的 CodexBar CLI，包括常用的用户安装目录、Homebrew 目录，以及 macOS 的 CodexBar.app 内置 CLI。找不到可运行的 CLI 时，安装命令会从 GitHub Releases 下载固定版本并校验 SHA-256，保存到该上报配置目录。后台采集沿用相同的查找方式。
+在已登录 Cursor 的 macOS 或 Linux 设备上执行门户生成的 Cursor 上报命令。Agent 先完成配对，再查找现有的 CodexBar CLI。找不到可运行的 CLI 时，安装命令会从 GitHub Releases 下载固定版本并校验 SHA-256。实际读到 Cursor 额度后，Agent 记下通过检查的 CLI 路径并启动后台服务。终端会分别提示后台启动和 Hub 接收首条上报的状态。
 
-下载失败时，也可以在本机手动安装 CodexBar CLI，再从门户重新生成上报命令。卸载 Agent 会删除它安装在上报目录内的 CLI。你自行安装的 CodexBar 由原安装方式管理。
+如果 macOS 要求 `Cursor Safe Storage` 授权，按终端显示的路径，在钥匙串访问中授权该 CLI，再按回车重试。退出终端后，使用终端给出的 `cursor-setup` 命令继续已有配对。下载失败时，可以先手动安装 CodexBar CLI，再执行同一条续跑命令。
+
+如果 CodexBar App 已经能读取 Cursor 额度，可以在检查失败时输入 `app`，选择用 App 的 `usage_updated` 回调上报。开启后在菜单栏刷新 Cursor，保持 CodexBar App 运行。回调只接收 Cursor 账号和前两个额度窗口。若 CodexBar 启用了 Hide personal info，回调省略邮箱，这时 Agent 无法确认账号归属。之后可以给续跑命令加 `--cli`，在 CLI 通过检查后切回直接采集。卸载 Agent 会移除它添加的回调，以及它安装在上报目录内的 CLI。 [CodexBar 回调文档](https://github.com/steipete/CodexBar/blob/v0.85.0/docs/configuration.md#external-event-hooks)
 
 独立部署时，可用下面的命令验证已安装的 CodexBar 能读取用量，并在配对后授权指定订阅邮箱。
 
 ```sh
 codexbar usage --provider cursor --source auto --format json
 aum-agent share cursor subscriber@example.org
-aum-agent service install
+aum-agent cursor-setup
 ```
 
-Agent 启动后读取一次，随后约每 15 分钟读取一份 Cursor 用量快照。上报当前登录会话的订阅邮箱、提供方返回的额度百分比和重置时间。同一邮箱无法区分不同团队工作区。额度周期来自提供方记录。订阅价格、续费日期和下次扣费时间仍以账单页为准。CodexBar CLI 只读查询用量，Hub 不接收 Cursor 登录凭据。[CodexBar CLI 安装](https://github.com/steipete/CodexBar/blob/main/docs/cli.md#install) · [Cursor 额度来源](https://github.com/steipete/CodexBar/blob/main/docs/cursor.md)
+CLI 模式在 Agent 启动后读取一次，随后约每 15 分钟读取一份 Cursor 用量快照。App 模式跟随 CodexBar 的刷新和回调频率。上报当前登录会话的订阅邮箱、提供方返回的额度百分比和重置时间。同一邮箱无法区分不同团队工作区。额度周期来自提供方记录。订阅价格、续费日期和下次扣费时间仍以账单页为准。CodexBar CLI 只读查询用量，Hub 不接收 Cursor 登录凭据。[CodexBar CLI 安装](https://github.com/steipete/CodexBar/blob/main/docs/cli.md#install) · [Cursor 额度来源](https://github.com/steipete/CodexBar/blob/main/docs/cursor.md)
 
 ## 添加多个业务 Key
 

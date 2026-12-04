@@ -56,9 +56,10 @@ type Agent struct {
 	cfg   Config
 	token string
 
-	mu      sync.Mutex
-	conn    *agentlink.Conn
-	current agentlink.AgentConfig
+	mu            sync.Mutex
+	conn          *agentlink.Conn
+	current       agentlink.AgentConfig
+	cursorPending map[string]struct{}
 
 	flushMu sync.Mutex
 
@@ -88,15 +89,16 @@ func New(dataDir string, hs []harness.Harness, log *slog.Logger) (*Agent, error)
 		return nil, err
 	}
 	a := &Agent{
-		dataDir:      dataDir,
-		harnesses:    hs,
-		spool:        spool,
-		cursors:      OpenCursors(dataDir),
-		log:          log,
-		nextStatus:   time.Now(),
-		nextPoll:     map[string]time.Time{},
-		pollInterval: map[string]time.Duration{},
-		status:       map[string]agentlink.HarnessStatus{},
+		dataDir:       dataDir,
+		harnesses:     hs,
+		spool:         spool,
+		cursors:       OpenCursors(dataDir),
+		log:           log,
+		nextStatus:    time.Now(),
+		nextPoll:      map[string]time.Time{},
+		pollInterval:  map[string]time.Duration{},
+		status:        map[string]agentlink.HarnessStatus{},
+		cursorPending: make(map[string]struct{}),
 		current: agentlink.AgentConfig{
 			Accounts:            []agentlink.AccountConfig{},
 			ScanIntervalSeconds: int(defaultScanInterval / time.Second),
@@ -383,6 +385,7 @@ func (a *Agent) handleAck(e agentlink.Envelope) {
 		a.log.Warn("decoding ack", "id", e.ID, "err", err)
 		return
 	}
+	wasCursor := a.takeCursorPending(ack.ID)
 	if ack.Error != "" {
 		a.log.Warn("hub rejected measurement; retaining message for retry", "id", ack.ID)
 		return
@@ -390,7 +393,11 @@ func (a *Agent) handleAck(e agentlink.Envelope) {
 	if err := a.spool.Ack(ack.ID); err != nil {
 		a.log.Warn("dropping acked message failed", "id", ack.ID, "err", err)
 	}
-
+	if wasCursor {
+		if err := writeFileAtomic(filepath.Join(a.dataDir, cursorReceiptFile), []byte(time.Now().UTC().Format(time.RFC3339Nano)), fileMode); err != nil {
+			a.log.Warn("saving Cursor reporting receipt failed", "err", err)
+		}
+	}
 }
 
 // handleSecretRequest answers a request for a plain API key, or refuses it.
@@ -676,12 +683,15 @@ func (a *Agent) flush(ctx context.Context) {
 			return
 		}
 		if !send {
+			a.takeCursorPending(e.ID)
 			if err = a.spool.Ack(e.ID); err != nil {
 				return
 			}
 			continue
 		}
+		a.trackCursorPending(e, payload)
 		if _, err := c.Send(ctx, e.Type, e.ID, payload); err != nil {
+			a.takeCursorPending(e.ID)
 			if ctx.Err() == nil {
 				a.log.Warn("sending spooled message failed", "type", e.Type, "id", e.ID, "err", err)
 			}
