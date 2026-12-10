@@ -8,6 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -197,4 +201,78 @@ func TestLocalReports(t *testing.T) {
 	if report.Reading.Source != "api" || !report.Reading.CapturedAt.Equal(snap.FetchedAt) {
 		t.Errorf("reading = %+v", report.Reading)
 	}
+}
+
+// TestProbeLocalFindsRunningClient runs this test binary as a process named
+// language_server under an antigravity path, so process discovery, lsof and
+// the loopback request are exercised together.
+func TestProbeLocalFindsRunningClient(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("process discovery uses ps and lsof")
+	}
+	if _, err := exec.LookPath("ps"); err != nil {
+		t.Skip("ps is unavailable")
+	}
+	if _, err := os.Stat("/usr/sbin/lsof"); err != nil {
+		if _, err := os.Stat("/usr/bin/lsof"); err != nil {
+			t.Skip("lsof is unavailable")
+		}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "antigravity", "bin", "language_server")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(executable, link); err != nil {
+		t.Skipf("cannot create a process link: %v", err)
+	}
+	command := exec.Command(link, "-test.run=TestFakeLanguageServerChild", "--", "--csrf_token", "fake-token") //nolint:gosec // test helper
+	command.Env = append(os.Environ(), "AUM_FAKE_LANGUAGE_SERVER=1")
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	}()
+
+	deadline := time.Now().Add(10 * time.Second)
+	var last error
+	for time.Now().Before(deadline) {
+		snap, err := probeLocal(context.Background())
+		if err == nil {
+			if snap.Email != "ops@example.com" || len(snap.Buckets) != 4 {
+				t.Fatalf("snapshot = %+v", snap)
+			}
+			return
+		}
+		last = err
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatalf("probe did not read the test client: %v", last)
+}
+
+func TestFakeLanguageServerChild(t *testing.T) {
+	if os.Getenv("AUM_FAKE_LANGUAGE_SERVER") != "1" {
+		t.Skip("helper process")
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Codeium-Csrf-Token") != "fake-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case quotaSummaryPath:
+			_, _ = w.Write([]byte(quotaSummaryFixture))
+		case userStatusPath:
+			_, _ = w.Write([]byte(`{"userStatus":{"email":"ops@example.com","userTier":{"name":"Pro"}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	select {}
 }
