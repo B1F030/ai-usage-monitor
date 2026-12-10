@@ -5,10 +5,12 @@ package claudecode
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -178,6 +180,100 @@ func TestPollUsesReportingGrant(t *testing.T) {
 	}
 	if len(reports) != 1 || reports[0].Def.Key != "five_hour" {
 		t.Fatalf("reports = %+v, want one five_hour report", reports)
+	}
+}
+
+func TestPollUsesAccountGrant(t *testing.T) {
+	now := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
+	setUsagePollClock(t, now)
+	env := newUsagePollTestEnv(t, now.Add(24*time.Hour))
+	if err := sharing.Allow(env.dataDir, env.ref, now.Add(-time.Hour)); err != nil {
+		t.Fatalf("recording account grant: %v", err)
+	}
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"five_hour":{"utilization":10,"resets_at":"2026-10-18T15:00:00Z"}}`))
+	}))
+	defer server.Close()
+	setUsagePollURL(t, server.URL+"/api/oauth/usage")
+
+	reports, err := env.harness.Poll(t.Context(), usagePollConfig(env.ref, false))
+	if err != nil {
+		t.Fatalf("Poll: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests = %d, want 1", got)
+	}
+	if len(reports) != 1 || reports[0].Def.Key != "five_hour" {
+		t.Fatalf("reports = %+v, want one five_hour report", reports)
+	}
+}
+
+func TestDiagnoseReportsStateWithoutToken(t *testing.T) {
+	now := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
+	setUsagePollClock(t, now)
+	env := newUsagePollTestEnv(t, now.Add(time.Hour))
+	capturedAt := now.Add(-time.Minute)
+	writeStatuslineCapture(t, env, capturedAt)
+	attemptedAt := now.Add(-time.Hour)
+	if err := env.harness.saveUsagePollCache(&usagePollCache{Accounts: map[string]*usagePollEntry{
+		env.ref.ExternalID: {LastAttempt: attemptedAt},
+	}}); err != nil {
+		t.Fatalf("writing poll cache: %v", err)
+	}
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if got := r.Header.Get("Authorization"); got != "Bearer "+usagePollTestToken {
+			t.Errorf("Authorization = %q, want the local token", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"five_hour":{"utilization":10,"resets_at":"2026-10-18T15:00:00Z"},"seven_day":{"utilization":20,"resets_at":"2026-10-20T00:00:00Z"}}`))
+	}))
+	defer server.Close()
+	setUsagePollURL(t, server.URL+"/api/oauth/usage")
+
+	got := env.harness.Diagnose(t.Context(), true)
+	if len(got) != 1 {
+		t.Fatalf("diagnoses = %d, want 1", len(got))
+	}
+	d := got[0]
+	if d.Credential != "file" || !d.TokenExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("credential = %q expires = %v, want file and %v", d.Credential, d.TokenExpiresAt, now.Add(time.Hour))
+	}
+	if !d.CapturedAt.Equal(capturedAt) || !d.PollLastAttempt.Equal(attemptedAt) {
+		t.Fatalf("captured = %v attempted = %v, want %v and %v", d.CapturedAt, d.PollLastAttempt, capturedAt, attemptedAt)
+	}
+	if d.ProbeStatus != http.StatusOK || d.ProbeWindows != 2 || d.ProbeError != "" {
+		t.Fatalf("probe = %d/%d/%q, want 200 with 2 windows", d.ProbeStatus, d.ProbeWindows, d.ProbeError)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("requests = %d, want 1", requests.Load())
+	}
+	if strings.Contains(fmt.Sprintf("%+v", d), usagePollTestToken) {
+		t.Fatal("diagnosis leaked the access token")
+	}
+}
+
+func TestDiagnoseShowsExpiredToken(t *testing.T) {
+	now := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
+	setUsagePollClock(t, now)
+	env := newUsagePollTestEnv(t, now.Add(-time.Hour))
+
+	got := env.harness.Diagnose(t.Context(), true)
+	if len(got) != 1 {
+		t.Fatalf("diagnoses = %d, want 1", len(got))
+	}
+	d := got[0]
+	if d.Credential != "file" || !d.TokenExpiresAt.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("credential = %q expires = %v, want the expired file token", d.Credential, d.TokenExpiresAt)
+	}
+	if d.ProbeStatus != 0 {
+		t.Fatalf("probe status = %d, want no probe for an expired token", d.ProbeStatus)
 	}
 }
 

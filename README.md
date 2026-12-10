@@ -135,6 +135,8 @@ Antigravity 安装命令接入官方状态栏并保留内置显示。已自定�
 
 停止用户级自启用 `aum-agent service uninstall`。此命令保留既有设备配对、逐账号同意和离线队列。单次前台排查用 `aum-agent run`。同一个 Agent 数据目录只允许一个运行进程。状态栏安装与后台服务使用同一用户和数据目录。
 
+采集排障先运行 `aum-agent doctor`。它列出本机同意记录、Claude Code 配置目录、登录凭据来自钥匙串还是凭据文件及其过期时间、最近一次状态栏采集和轮询尝试，不打印任何凭据。加 `--probe` 会额外发出一次只读用量请求，并显示 Anthropic 返回的 HTTP 状态和额度窗口数量。
+
 ### Cursor 个人订阅与团队席位
 
 在已登录 Cursor 的 macOS 或 Linux 设备上执行门户生成的 Cursor 上报命令。Agent 先完成配对，再查找现有的 CodexBar CLI。找不到可运行的 CLI 时，安装命令会从 GitHub Releases 下载固定版本并校验 SHA-256。实际读到 Cursor 额度后，Agent 记下通过检查的 CLI 路径并启动后台服务。终端会分别提示后台启动和 Hub 接收首条上报的状态。

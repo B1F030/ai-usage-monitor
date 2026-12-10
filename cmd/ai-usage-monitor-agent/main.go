@@ -40,6 +40,7 @@ Commands:
   service install|uninstall  manage the macOS or Linux user service
   mcp                   serve the MCP tools over stdio
   accounts              list local account identifiers
+  doctor [--probe]      explain local collection state without printing secrets
   share PROVIDER ID     authorize this account on this device
   unshare PROVIDER ID   withdraw consent and stop sending its readings
   antigravity-statusline install|uninstall  configure passive capture for Antigravity CLI
@@ -69,7 +70,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	if len(args) == 1 && (args[0] == "statusline" || args[0] == "antigravity-statusline") ||
+	if len(args) >= 1 && args[0] == "doctor" ||
+		len(args) == 1 && (args[0] == "statusline" || args[0] == "antigravity-statusline") ||
 		len(args) == 2 && args[0] == "cursor-hook" {
 		if code, ran := runUpdatedCallback(args, stdout, stderr); ran {
 			return code
@@ -100,6 +102,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return uninstallCommand(args[1:], stdout, stderr)
 	case "mcp":
 		return serveMCP(args[1:], stderr)
+	case "doctor":
+		return doctorCommand(args[1:], stdout, stderr)
 	case "share", "unshare", "accounts":
 		return sharingCommand(args, stdout, stderr)
 	case "service":

@@ -412,7 +412,7 @@ func runServiceWorker(stdout, stderr io.Writer) int {
 	return runReporting(ctx, enrollFlags{}, stderr, func() { _, _ = fmt.Fprintln(stdout, readyMessage) })
 }
 
-// Local tool callbacks keep pointing to the launcher across Agent updates.
+// Local commands keep pointing to the launcher across Agent updates.
 func runUpdatedCallback(args []string, stdout, stderr io.Writer) (int, bool) {
 	executable, err := os.Executable()
 	if err != nil || serviceRunner(executable) != "service-run" {

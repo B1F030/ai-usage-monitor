@@ -3,8 +3,9 @@
 // Package claudecode imports Claude Code's local account data, its per-request
 // usage logs and its statusline rate-limit captures.
 //
-// Identity and optional plan metadata come from the local profile. The
-// monitor never opens the subscription credential store or the OS Keychain.
+// Identity and optional plan metadata come from the local profile. The opt-in
+// usage poll reads the subscription credential in memory only; it is never
+// refreshed, stored or sent anywhere but Anthropic's usage endpoint.
 package claudecode
 
 import (

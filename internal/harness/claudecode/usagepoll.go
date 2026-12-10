@@ -88,16 +88,16 @@ func (h *Harness) Poll(ctx context.Context, cfg agentlink.AgentConfig) ([]agentl
 	if err != nil {
 		return nil, fmt.Errorf("reading local sharing settings: %w", err)
 	}
-	// Reporting installs authorize every local account of the provider; the
-	// manual share command cannot create this wildcard.
-	_, reportAll := grants[agentlink.AccountRef{ProviderID: "claude", ExternalID: sharing.AllLocalAccounts}]
-
 	optIn := map[string]bool{}
 	for _, c := range cfg.Accounts {
 		if c.Ref.ProviderID != "claude" || c.Status == "dismissed" {
 			continue
 		}
-		if c.AllowUnofficial || reportAll {
+		// A reporting install writes the provider wildcard; the manual share
+		// command writes one account. Either way the owner consented to that
+		// account's data being read, so the poll may use it just as the
+		// statusline does.
+		if c.AllowUnofficial || grants.Allows(c.Ref, time.Time{}) {
 			optIn[c.Ref.ExternalID] = true
 		}
 	}
@@ -163,19 +163,15 @@ func (h *Harness) Poll(ctx context.Context, cfg agentlink.AgentConfig) ([]agentl
 	return reports, nil
 }
 
-// freshStatuslineAccounts reports the accounts whose newest statusline capture
-// is less than 30 minutes old. The statusline is cheaper and fresher, so the
-// poll yields to it.
-func (h *Harness) freshStatuslineAccounts(now time.Time) map[string]bool {
-	fresh := map[string]bool{}
+// newestCaptures returns the newest statusline capture time per account.
+func (h *Harness) newestCaptures() map[string]time.Time {
+	newest := map[string]time.Time{}
 	f, err := os.Open(h.spoolPath()) //nolint:gosec // the agent's own data dir
 	if err != nil {
-		return fresh
+		return newest
 	}
 	defer f.Close() //nolint:errcheck // read-only spool
 
-	cutoff := now.Add(-usagePollFreshFor)
-	newest := map[string]time.Time{}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64*1024), 1<<20)
 	for scanner.Scan() {
@@ -190,7 +186,16 @@ func (h *Harness) freshStatuslineAccounts(now time.Time) map[string]bool {
 			newest[c.Account.ExternalID] = c.CapturedAt
 		}
 	}
-	for ref, capturedAt := range newest {
+	return newest
+}
+
+// freshStatuslineAccounts reports the accounts whose newest statusline capture
+// is less than 30 minutes old. The statusline is cheaper and fresher, so the
+// poll yields to it.
+func (h *Harness) freshStatuslineAccounts(now time.Time) map[string]bool {
+	fresh := map[string]bool{}
+	cutoff := now.Add(-usagePollFreshFor)
+	for ref, capturedAt := range h.newestCaptures() {
 		if capturedAt.After(cutoff) {
 			fresh[ref] = true
 		}
@@ -274,25 +279,58 @@ func (c *usagePollCache) entry(key string) *usagePollEntry {
 	return entry
 }
 
-// usageToken reads the access token the same way Claude Code stores it: the
+// credentialState is where an account's access token was found. Token is used
+// in memory only and never logged or returned by diagnostics.
+type credentialState struct {
+	Source    string
+	Token     string
+	ExpiresAt time.Time
+}
+
+// credential reads the access token the same way Claude Code stores it: the
 // default dir's macOS Keychain item, else the config dir's credentials file.
-// The token lives only in the returned local value.
-func (h *Harness) usageToken(ctx context.Context, dir configDir, now time.Time) (string, bool) {
+// It reports the source even when the token is expired, so diagnostics can
+// tell a stale token from a missing one.
+func (h *Harness) credential(ctx context.Context, dir configDir, now time.Time) credentialState {
 	if dir.defaultDir && runtime.GOOS == "darwin" && h.keychain != nil {
 		if out, err := h.keychain(ctx); err == nil {
-			if token, ok := parseUsageToken(out, now); ok {
-				return token, true
+			if token, expiresAt, ok := parseUsageCredential(out); ok {
+				if expiresAt.IsZero() || now.Before(expiresAt) {
+					return credentialState{Source: "keychain", Token: token, ExpiresAt: expiresAt}
+				}
+				// An expired Keychain token is still the freshest fact when no
+				// credentials file exists.
+				if _, err := os.Stat(filepath.Join(dir.path, ".credentials.json")); err != nil {
+					return credentialState{Source: "keychain", ExpiresAt: expiresAt}
+				}
 			}
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(dir.path, ".credentials.json")) //nolint:gosec // path is a harness config dir chosen by New
 	if err != nil {
-		return "", false
+		return credentialState{}
 	}
-	return parseUsageToken(data, now)
+	token, expiresAt, ok := parseUsageCredential(data)
+	if !ok {
+		return credentialState{Source: "file"}
+	}
+	if !expiresAt.IsZero() && !now.Before(expiresAt) {
+		return credentialState{Source: "file", ExpiresAt: expiresAt}
+	}
+	return credentialState{Source: "file", Token: token, ExpiresAt: expiresAt}
+}
+
+// usageToken returns the local access token when it is usable now.
+func (h *Harness) usageToken(ctx context.Context, dir configDir, now time.Time) (string, bool) {
+	state := h.credential(ctx, dir, now)
+	return state.Token, state.Token != ""
 }
 
 func keychainCredentials(ctx context.Context) ([]byte, error) {
+	// A locked Keychain or an access prompt can stall the scan loop; the scan
+	// treats a timeout like a missing item and retries next interval.
+	ctx, cancel := context.WithTimeout(ctx, usagePollTimeout)
+	defer cancel()
 	out, err := exec.CommandContext(ctx, "security",
 		"find-generic-password", "-s", "Claude Code-credentials", "-w").Output() //nolint:gosec // fixed command, read-only lookup
 	if err != nil {
@@ -308,22 +346,23 @@ type usageCredentials struct {
 	} `json:"claudeAiOauth"`
 }
 
-// parseUsageToken returns the local access token, or false when it is missing
-// or expired. It never refreshes a token.
-func parseUsageToken(data []byte, now time.Time) (string, bool) {
+// parseUsageCredential returns the stored token and expiry without judging
+// freshness. It never refreshes a token.
+func parseUsageCredential(data []byte) (string, time.Time, bool) {
 	var creds usageCredentials
 	if json.Unmarshal(data, &creds) != nil || creds.ClaudeAiOauth == nil {
-		return "", false
+		return "", time.Time{}, false
 	}
 	oauth := creds.ClaudeAiOauth
 	if oauth.AccessToken == "" {
-		return "", false
+		return "", time.Time{}, false
 	}
+	var expiresAt time.Time
 	// Claude Code stores expiresAt in milliseconds since the Unix epoch.
-	if oauth.ExpiresAt > 0 && !now.Before(time.UnixMilli(oauth.ExpiresAt)) {
-		return "", false
+	if oauth.ExpiresAt > 0 {
+		expiresAt = time.UnixMilli(oauth.ExpiresAt).UTC()
 	}
-	return oauth.AccessToken, true
+	return oauth.AccessToken, expiresAt, true
 }
 
 type usagePollStatus int
