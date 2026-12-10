@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: SUL-1.0
 
-// Package antigravity consumes quota metadata that the official CLI passes
-// to its status line. It never opens a network connection or starts the CLI.
+// Package antigravity reads the quota that the Antigravity client and its CLI
+// expose locally. It never sends the account's credentials anywhere.
 package antigravity
 
 import (
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
@@ -27,7 +28,14 @@ import (
 const ID = "antigravity"
 const maxInput = 1 << 20
 
-type Harness struct{ dir string }
+type Harness struct {
+	dir string
+
+	probeMu   sync.Mutex
+	probeAt   time.Time
+	probeSnap localSnapshot
+	probeErr  error
+}
 
 func New(dir string) *Harness   { return &Harness{dir: dir} }
 func (*Harness) ID() string     { return ID }
@@ -35,15 +43,28 @@ func (h *Harness) path() string { return filepath.Join(h.dir, "antigravity-statu
 func (h *Harness) snapshotPath(ref agentlink.AccountRef) string {
 	return filepath.Join(h.dir, "antigravity-snapshots", fmt.Sprintf("%x.json", sha256.Sum256([]byte(ref.ExternalID))))
 }
-func (h *Harness) Discover(context.Context) ([]agentlink.DiscoveredAccount, error) {
+func (h *Harness) Discover(ctx context.Context) ([]agentlink.DiscoveredAccount, error) {
 	grants, err := sharing.Load(h.dir)
 	if err != nil {
 		return nil, err
 	}
 	var accounts []agentlink.DiscoveredAccount
+	known := map[agentlink.AccountRef]bool{}
 	for ref := range grants {
 		if ref.ProviderID == ID && ref.ExternalID != sharing.AllLocalAccounts {
 			accounts = append(accounts, agentlink.DiscoveredAccount{Ref: ref, Harness: ID, Label: ref.ExternalID, AuthKind: "agent_capture"})
+			known[ref] = true
+		}
+	}
+	// A reporting install allows every local account before any status line
+	// has named one. Ask the running client which account it uses so the
+	// account exists even when the CLI was never started.
+	if grants.Allows(agentlink.AccountRef{ProviderID: ID, ExternalID: sharing.AllLocalAccounts}, time.Time{}) {
+		if snap, err := h.localSnapshot(ctx); err == nil {
+			ref := agentlink.AccountRef{ProviderID: ID, ExternalID: snap.Email}
+			if snap.Email != "" && !known[ref] && grants.Allows(ref, time.Time{}) {
+				accounts = append(accounts, agentlink.DiscoveredAccount{Ref: ref, Harness: ID, Label: ref.ExternalID, AuthKind: "agent_capture"})
+			}
 		}
 	}
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i].Label < accounts[j].Label })

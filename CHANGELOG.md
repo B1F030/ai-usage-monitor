@@ -6,8 +6,9 @@ All notable changes to aicm are listed here. The format follows [Keep a Changelo
 
 ### Added
 
+- Antigravity quota is read from the running client's local read-only quota API every 15 minutes, so a machine that only installed and signed in to the client reports without the `agy` CLI or a statusline. Requests stay on loopback, the client's CSRF token stays on the device, and a fresh statusline reading still wins.
 - Claude Code quota is also read through the local read-only usage endpoint when a reporting install or an account's opt-in allows it and the statusline has no reading newer than 30 minutes. The token stays on the device and is never sent to the hub.
-- `aum-agent doctor [--probe]` prints the local collection state without printing credentials: consent records, config directories, where the token was found and when it expires, the newest statusline capture, the last poll attempt, and the codex and `agy` binaries it can reach. `--probe` also reports the usage endpoint's HTTP status.
+- `aum-agent doctor [--probe]` prints the local collection state without printing credentials: consent records, config directories, where the token was found and when it expires, the newest statusline capture, the last poll attempt, the Antigravity client's process and quota windows, and the codex and `agy` binaries it can reach. `--probe` also reports the HTTP status of the Claude usage endpoint and the Antigravity client API.
 
 ### Fixed
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/antigravity"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/claudecode"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/codex"
 	"github.com/B1F030/ai-usage-monitor/internal/sharing"
@@ -75,9 +76,13 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "cli codex -")
 	}
 	fmt.Fprintln(stdout, "cli antigravity", antigravityDiagnosis(home))
+	ctx := context.Background()
+	local := antigravity.DiagnoseLocal(ctx, probe)
+	fmt.Fprintf(stdout, "antigravity local\trunning=%t\tpid=%d\tports=%d\ttoken=%t\taccount=%s\tplan=%s\twindows=%d\terror=%s\n",
+		local.Running, local.PID, local.Ports, local.Token, diagnoseText(local.Email), diagnoseText(local.Plan),
+		local.Windows, diagnoseText(local.Error))
 
 	harness := claudecode.New(home, dir)
-	ctx := context.Background()
 	for _, d := range harness.Diagnose(ctx, probe) {
 		fmt.Fprintf(stdout, "account claude\t%s\t%s\tdir=%s\tdefault=%t\tcredentials=%s\texpires=%s\tstatusline=%s\tpoll-attempt=%s\tpoll-retry=%s\n",
 			d.Ref.ExternalID, d.Label, d.ConfigDir, d.DefaultDir, diagnoseSource(d.Credential),
