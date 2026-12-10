@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,7 +38,7 @@ func (h *Harness) PollInterval() time.Duration { return pollInterval }
 // Poll reads fresh quota windows for an explicitly shared login. It never handles credentials itself: the
 // official binary uses its own auth.
 func (h *Harness) Poll(ctx context.Context, cfg agentlink.AgentConfig) ([]agentlink.MeterReport, error) {
-	if _, err := exec.LookPath(appServerBin); err != nil {
+	if _, err := appServerPath(); err != nil {
 		return nil, nil
 	}
 
@@ -151,12 +153,58 @@ type appClient struct {
 	nextID int
 }
 
+// appServerPath finds the official binary on PATH first, then the copy the
+// ChatGPT desktop app ships. Ops staff who only installed the app never put a
+// codex CLI on PATH, and a launchd service inherits a minimal PATH anyway.
+func appServerPath() (string, error) {
+	return findAppServer(appServerCandidates())
+}
+
+// BinaryPath reports the official binary the agent would use for rate limits.
+func BinaryPath() (string, error) { return appServerPath() }
+
+func findAppServer(candidates []string) (string, error) {
+	if path, err := exec.LookPath(appServerBin); err == nil {
+		return path, nil
+	}
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return path, nil
+		}
+	}
+	return "", errCodexNotFound
+}
+
+func appServerCandidates() []string {
+	var candidates []string
+	home, err := os.UserHomeDir()
+	if err == nil {
+		candidates = append(candidates,
+			filepath.Join(home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin", "codex"),
+			filepath.Join(home, ".local", "bin", "codex"),
+			filepath.Join(home, ".npm-global", "bin", "codex"),
+			filepath.Join(home, ".volta", "bin", "codex"),
+			filepath.Join(home, ".bun", "bin", "codex"),
+		)
+		if matches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin", "codex")); err == nil {
+			candidates = append(candidates, matches...)
+		}
+	}
+	return append(candidates,
+		"/opt/homebrew/bin/codex",
+		"/usr/local/bin/codex",
+		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+	)
+}
+
 func startAppServer(ctx context.Context) (*appClient, error) {
-	path, err := exec.LookPath(appServerBin)
+	path, err := appServerPath()
 	if err != nil {
 		return nil, errCodexNotFound
 	}
-	// #nosec G204 -- path is the codex binary resolved from PATH.
+	// #nosec G204 -- path is the codex binary resolved from PATH or a fixed
+	// desktop-app location.
 	cmd := exec.CommandContext(ctx, path, appServerBinID)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

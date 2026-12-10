@@ -7,12 +7,13 @@ All notable changes to aicm are listed here. The format follows [Keep a Changelo
 ### Added
 
 - Claude Code quota is also read through the local read-only usage endpoint when a reporting install or an account's opt-in allows it and the statusline has no reading newer than 30 minutes. The token stays on the device and is never sent to the hub.
-- `aum-agent doctor [--probe]` prints the local collection state without printing credentials: consent records, config directories, where the token was found and when it expires, the newest statusline capture, and the last poll attempt. `--probe` also reports the usage endpoint's HTTP status.
+- `aum-agent doctor [--probe]` prints the local collection state without printing credentials: consent records, config directories, where the token was found and when it expires, the newest statusline capture, the last poll attempt, and the codex and `agy` binaries it can reach. `--probe` also reports the usage endpoint's HTTP status.
 
 ### Fixed
 
 - The Claude Code usage poll now also runs for an account granted on its own with `aum-agent share`, not only for the provider-wide grant a reporting install writes.
 - A keychain read that waits on a locked keychain or an access prompt gives up after 15 seconds instead of stalling the scan loop.
+- Codex quota uses the `codex` binary bundled with the ChatGPT desktop app, or a common user install location, when no `codex` is on the service's PATH. A desktop-app-only machine no longer needs a separate CLI.
 
 ## [0.1.0] - Unreleased
 

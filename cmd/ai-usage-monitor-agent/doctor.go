@@ -4,14 +4,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agent"
 	"github.com/B1F030/ai-usage-monitor/internal/harness/claudecode"
+	"github.com/B1F030/ai-usage-monitor/internal/harness/codex"
 	"github.com/B1F030/ai-usage-monitor/internal/sharing"
 	"github.com/B1F030/ai-usage-monitor/internal/version"
 )
@@ -64,6 +69,13 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "grant -")
 	}
 
+	if path, err := codex.BinaryPath(); err == nil {
+		fmt.Fprintln(stdout, "cli codex", path)
+	} else {
+		fmt.Fprintln(stdout, "cli codex -")
+	}
+	fmt.Fprintln(stdout, "cli antigravity", antigravityDiagnosis(home))
+
 	harness := claudecode.New(home, dir)
 	ctx := context.Background()
 	for _, d := range harness.Diagnose(ctx, probe) {
@@ -76,6 +88,31 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// antigravityDiagnosis reports whether the CLI is reachable and whether its
+// status line is wired to the capture command.
+func antigravityDiagnosis(home string) string {
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		path = "-"
+	}
+	statusline := "missing"
+	data, err := os.ReadFile(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")) //nolint:gosec // user's own CLI settings
+	if err == nil {
+		var settings struct {
+			StatusLine *struct {
+				Command string `json:"command"`
+			} `json:"statusLine"`
+		}
+		if json.Unmarshal(data, &settings) == nil && settings.StatusLine != nil {
+			statusline = "custom"
+			if strings.HasSuffix(strings.TrimSpace(settings.StatusLine.Command), " "+antigravityCommand) {
+				statusline = "configured"
+			}
+		}
+	}
+	return "path=" + path + " statusline=" + statusline
 }
 
 func diagnoseTime(at time.Time) string {

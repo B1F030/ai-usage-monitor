@@ -108,7 +108,7 @@ export PATH="$PWD/bin:$PATH"
 3. 为已安装的 Claude Code 或 Antigravity CLI 接入状态栏，再运行 `aum-agent service install`。macOS 使用用户级 launchd，Linux 需要 systemd 用户会话，Windows 使用当前用户的登录计划任务。服务在用户登录时自动启动，关闭终端后继续上报。Hub 暂时不可达时，Agent 将已采集数据放入本机队列，重连后按顺序补传。
 4. 管理员在 **Accounts** 确认账号，然后在 **Quotas** 查看。撤回授权用 `aum-agent unshare PROVIDER ACCOUNT_ID`。重连时再次核对授权，历史观测仍可审计。
 
-Agent 启动后立即尝试采集和上报，随后对齐到每小时的 `:00`、`:05`、`:10` 等时间点。例如 `13:11` 启动，之后在 `13:15`、`13:20` 处理下一轮。Codex 和 Cursor CLI 在这些时间点做只读额度查询，失败时延后重试。Claude Code 在已授权设备上每 15 分钟最多查询一次用量，且状态栏读数不足 30 分钟时让位于状态栏。Antigravity 和 Cursor App 只上报客户端新写入的用量数据。门户的最近上报时间以 Hub 实际收到新数据的时间为准。
+Agent 启动后立即尝试采集和上报，随后对齐到每小时的 `:00`、`:05`、`:10` 等时间点。例如 `13:11` 启动，之后在 `13:15`、`13:20` 处理下一轮。Codex 和 Cursor CLI 在这些时间点做只读额度查询，失败时延后重试。只安装了 ChatGPT 桌面应用时，Agent 使用应用内置的 `codex` 二进制读取额度，不需要另装命令行，后台服务的精简 PATH 也不影响查找。Claude Code 在已授权设备上每 15 分钟最多查询一次用量，且状态栏读数不足 30 分钟时让位于状态栏。Antigravity 和 Cursor App 只上报客户端新写入的用量数据。门户的最近上报时间以 Hub 实际收到新数据的时间为准。
 
 ```sh
 aum-agent share codex ACCOUNT_ID

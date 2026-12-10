@@ -8,11 +8,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -154,6 +156,41 @@ func TestRolloutGolden(t *testing.T) {
 	}
 	if len(again.Usage) != 0 || len(again.Meters) != 0 {
 		t.Fatalf("second Scan returned %d events and %d meters, want none", len(again.Usage), len(again.Meters))
+	}
+}
+
+func TestAppServerPathFindsBundledDesktopApp(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no codex on PATH
+	bundle := filepath.Join(t.TempDir(), "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin", "codex")
+	if err := os.MkdirAll(filepath.Dir(bundle), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundle, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notExecutable := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(notExecutable, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := findAppServer([]string{notExecutable, "/missing/codex", bundle})
+	if err != nil || got != bundle {
+		t.Fatalf("findAppServer = %q, %v; want %q", got, err, bundle)
+	}
+	if _, err := findAppServer([]string{notExecutable}); !errors.Is(err, errCodexNotFound) {
+		t.Fatalf("findAppServer without an executable = %v, want errCodexNotFound", err)
+	}
+}
+
+func TestAppServerCandidatesIncludeDesktopAppUnderHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		t.Skip("os.UserHomeDir reads USERPROFILE on Windows")
+	}
+	want := filepath.Join(home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin", "codex")
+	if !slices.Contains(appServerCandidates(), want) {
+		t.Fatalf("candidates do not include %q", want)
 	}
 }
 
