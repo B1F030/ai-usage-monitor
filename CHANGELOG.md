@@ -4,6 +4,10 @@ All notable changes to aicm are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- Claude Code quota is also read through the local read-only usage endpoint when a reporting install or an account's opt-in allows it and the statusline has no reading newer than 30 minutes. The token stays on the device and is never sent to the hub.
+
 ## [0.1.0] - Unreleased
 
 First release. It collects everything shipped in the pre-releases v0.1.0-rc.1 to v0.1.0-rc.10 plus the Windows fixes made since.

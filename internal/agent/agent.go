@@ -553,11 +553,18 @@ func (a *Agent) scanHarness(ctx context.Context, h harness.Harness) {
 // pollHarnesses polls due pollers, backing off after errors.
 func (a *Agent) pollHarnesses(ctx context.Context, accounts []agentlink.DiscoveredAccount) {
 	cfg := agentlink.AgentConfig{}
-	blocked := dismissedSet(a.config())
+	hubCfg := a.config()
+	blocked := dismissedSet(hubCfg)
+	allow := map[agentlink.AccountRef]bool{}
+	for _, c := range hubCfg.Accounts {
+		allow[c.Ref] = c.AllowUnofficial
+	}
 	eligible := map[string]bool{}
 	for _, account := range accounts {
 		if !blocked[refKey(account.Ref)] {
-			cfg.Accounts = append(cfg.Accounts, agentlink.AccountConfig{Ref: account.Ref, Status: "active"})
+			cfg.Accounts = append(cfg.Accounts, agentlink.AccountConfig{
+				Ref: account.Ref, Status: "active", AllowUnofficial: allow[account.Ref],
+			})
 			eligible[harnessID(account.Ref.ProviderID)] = true
 		}
 	}

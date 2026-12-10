@@ -28,6 +28,9 @@ type Harness struct {
 	home    string
 	dataDir string
 	dirs    []configDir
+	// keychain reads the default dir's credentials blob; tests replace it to
+	// keep the poll off the real Keychain. Only usage polls read credentials.
+	keychain func(context.Context) ([]byte, error)
 }
 
 type configDir struct {
@@ -40,7 +43,7 @@ type configDir struct {
 // New finds config dirs from CLAUDE_CONFIG_DIR (comma-separated) or, when
 // unset, <home>/.claude and <home>/.config/claude (whichever exist).
 func New(home, dataDir string) *Harness {
-	h := &Harness{home: home, dataDir: dataDir}
+	h := &Harness{home: home, dataDir: dataDir, keychain: keychainCredentials}
 	seen := map[string]bool{}
 	add := func(path string, defaultDir bool) {
 		path = filepath.Clean(path)

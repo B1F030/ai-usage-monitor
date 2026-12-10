@@ -9,13 +9,13 @@
 | 对象 | 数据来源 | 看板可见数据 | 员工电脑离线时 |
 | --- | --- | --- | --- |
 | Codex 个人订阅 | 已授权设备上官方 `codex app-server` 的只读账号接口 | 当前登录的额度窗口、使用比例、重置时间。客户端返回时也展示 Codex credits 和累计 token | 保留最后观测。要刷新需要设备、Agent 和有效的 Codex 登录 |
-| Claude Code 个人订阅 | 官方 CLI 将状态栏 JSON 传给本地 Agent 的采集命令 | 已上报的 5 小时、7 天窗口及重置时间 | 保留最后观测。新值来自员工正常使用时 CLI 发出的状态栏输入 |
+| Claude Code 个人订阅 | 官方 CLI 将状态栏 JSON 传给本地 Agent 的采集命令；状态栏超过 30 分钟未更新时，已授权设备用本地登录凭据做一次只读用量查询 | 已上报的 5 小时、7 天窗口及重置时间 | 保留最后观测。新值来自员工正常使用时 CLI 发出的状态栏输入，或设备定期的只读用量查询 |
 | Antigravity CLI | 官方 CLI 状态栏中的邮箱和 `quota` 字段 | 每个有效额度桶的剩余百分比或剩余数量，以及厂商给出的重置时间 | 保留最后观测。只使用桌面 IDE、客户端未输出额度或状态栏停用时，当前额度未知 |
 | OpenAI 与 Anthropic 业务 API | Hub 使用具备组织报表权限的管理凭据 | 可按指定 Key ID 查询模型和 token 用量。OpenAI 还支持 Key 到期和月预算剩余。留空则查询组织报表 | Hub 独立同步。普通项目推理 Key 单独提供时无法读取这些组织报表 |
 | OpenRouter 业务 API | Hub 读取当前 Key 信息和有权限访问的账户报表 | Key 累计消耗、已配置的 Key 支出限额和可读取的账户钱包。钱包由同一账户下的 Key 共用 | Hub 独立同步。按模型的账户活动另需管理权限 |
 | DeepSeek、Moonshot 等 | Hub 中对应的余额或用量适配器 | 显示接口实际返回的指标和币种。仅提供模型目录的供应商只能校验凭据 | 配置厂商报表凭据后由 Hub 独立同步 |
 
-Codex 和 Claude Code 的身份由各自客户端绑定。一个 Hub 可管理多台设备、多个账号和多个业务 Key。Codex 切换登录后更新当前已授权账号，上一账号保留最后读数。Claude Code 从状态栏所属配置目录的账号资料确认身份并在采集时记录账号。采集所需信息均来自账号资料和状态栏，无需访问 macOS 钥匙串或 Claude OAuth 凭据文件。共用目录中没有账号标记的旧对话记录不计入任何人的用量。窗口已重置且没有新样本时，界面显示当前额度未知，并保留最后一次观测时间。
+Codex 和 Claude Code 的身份由各自客户端绑定。一个 Hub 可管理多台设备、多个账号和多个业务 Key。Codex 切换登录后更新当前已授权账号，上一账号保留最后读数。Claude Code 从状态栏所属配置目录的账号资料确认身份并在采集时记录账号。默认采集只读取账号资料和状态栏输入，不访问 macOS 钥匙串或 Claude OAuth 凭据文件。员工上报安装或账号显式允许非常规接口时，Agent 会在状态栏读数超过 30 分钟未更新时读取本机 Claude Code 登录凭据，直接向 Anthropic 的只读用量接口查询一次；凭据只在内存中使用，不写入日志或队列，也不发往 Hub。共用目录中没有账号标记的旧对话记录不计入任何人的用量。窗口已重置且没有新样本时，界面显示当前额度未知，并保留最后一次观测时间。
 
 **个人订阅赠送的 OpenAI API 额度归领取它的 API 组织。** 为应用新建项目 Key 可以隔离业务调用。获得对应组织的报表权限后，Hub 可按 Key ID 统计 token。赠额与有效期以该组织 Billing 页面为准。业务流量、凭据轮转及推理调用由业务系统管理。[OpenAI 订阅赠额说明](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) · [OpenAI Usage API](https://developers.openai.com/api/reference/resources/organization/subresources/usage/methods/get_completions) · [Anthropic Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
 
@@ -108,7 +108,7 @@ export PATH="$PWD/bin:$PATH"
 3. 为已安装的 Claude Code 或 Antigravity CLI 接入状态栏，再运行 `aum-agent service install`。macOS 使用用户级 launchd，Linux 需要 systemd 用户会话，Windows 使用当前用户的登录计划任务。服务在用户登录时自动启动，关闭终端后继续上报。Hub 暂时不可达时，Agent 将已采集数据放入本机队列，重连后按顺序补传。
 4. 管理员在 **Accounts** 确认账号，然后在 **Quotas** 查看。撤回授权用 `aum-agent unshare PROVIDER ACCOUNT_ID`。重连时再次核对授权，历史观测仍可审计。
 
-Agent 启动后立即尝试采集和上报，随后对齐到每小时的 `:00`、`:05`、`:10` 等时间点。例如 `13:11` 启动，之后在 `13:15`、`13:20` 处理下一轮。Codex 和 Cursor CLI 在这些时间点做只读额度查询，失败时延后重试。Claude Code、Antigravity 和 Cursor App 只上报客户端新写入的用量数据。门户的最近上报时间以 Hub 实际收到新数据的时间为准。
+Agent 启动后立即尝试采集和上报，随后对齐到每小时的 `:00`、`:05`、`:10` 等时间点。例如 `13:11` 启动，之后在 `13:15`、`13:20` 处理下一轮。Codex 和 Cursor CLI 在这些时间点做只读额度查询，失败时延后重试。Claude Code 在已授权设备上每 15 分钟最多查询一次用量，且状态栏读数不足 30 分钟时让位于状态栏。Antigravity 和 Cursor App 只上报客户端新写入的用量数据。门户的最近上报时间以 Hub 实际收到新数据的时间为准。
 
 ```sh
 aum-agent share codex ACCOUNT_ID
@@ -169,7 +169,7 @@ OpenRouter 的 **This key · total spend** 来自当前 Key 的 `GET /api/v1/key
 ## 零模型请求的验证边界
 
 - Hub 对原生厂商适配器使用方法、主机、路径白名单，连接前拒绝未列入的路由，拒绝重定向。模型生成、补全、嵌入、token 计数及通过报错探测余额的请求均不在白名单内。
-- Codex 使用初始化和账号只读 RPC。Claude Code 与 Antigravity 的采集命令只读标准输入，传往 Hub 的内容仅含授权账号信息和用量观测。Agent 不上传订阅 OAuth、会话 cookie、对话正文、工作目录或业务 API Key。
+- Codex 使用初始化和账号只读 RPC。Claude Code 与 Antigravity 的采集命令只读标准输入，Claude Code 的用量查询只读取本机登录凭据并向 Anthropic 发出只读请求。传往 Hub 的内容仅含授权账号信息和用量观测。Agent 不上传订阅 OAuth、会话 cookie、对话正文、工作目录或业务 API Key。
 - 测试使用模拟官方客户端、报表响应和本机 PostgreSQL。覆盖真实的设备配对、WebSocket 补传、撤权后过滤、跨设备隔离、按 Key 归属、未知值和真实零值、模型路由阻断。线上厂商界面与 API 契约可能变化；没有员工实号数据时，以这些可复现测试作为版本验收依据。
 
 ## 二次开发
