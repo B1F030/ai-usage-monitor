@@ -59,7 +59,7 @@ func (h *Harness) Discover(ctx context.Context) ([]agentlink.DiscoveredAccount, 
 	// A reporting install allows every local account before any status line
 	// has named one. Ask the running client which account it uses so the
 	// account exists even when the CLI was never started.
-	if grants.Allows(agentlink.AccountRef{ProviderID: ID, ExternalID: sharing.AllLocalAccounts}, time.Time{}) {
+	if hasAllLocalGrant(grants) {
 		if snap, err := h.localSnapshot(ctx); err == nil {
 			ref := agentlink.AccountRef{ProviderID: ID, ExternalID: snap.Email}
 			if snap.Email != "" && !known[ref] && grants.Allows(ref, time.Time{}) {

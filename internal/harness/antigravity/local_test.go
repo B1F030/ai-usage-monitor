@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
+	"github.com/B1F030/ai-usage-monitor/internal/sharing"
 )
 
 const quotaSummaryFixture = `{
@@ -157,6 +158,21 @@ func TestFetchLocalSnapshot(t *testing.T) {
 	}
 	if len(paths) != 2 || paths[0] != quotaSummaryPath || paths[1] != userStatusPath {
 		t.Errorf("paths = %v", paths)
+	}
+}
+
+func TestGrantChecks(t *testing.T) {
+	now := time.Now()
+	all := sharing.Set{{ProviderID: ID, ExternalID: sharing.AllLocalAccounts}: now}
+	if !hasAllLocalGrant(all) {
+		t.Fatal("provider-wide grant not recognized")
+	}
+	one := sharing.Set{{ProviderID: ID, ExternalID: "ops@example.com"}: now}
+	if hasAllLocalGrant(one) {
+		t.Fatal("account grant treated as provider-wide")
+	}
+	if !hasProviderGrant(one) || hasProviderGrant(sharing.Set{}) {
+		t.Fatal("provider grant check is wrong")
 	}
 }
 

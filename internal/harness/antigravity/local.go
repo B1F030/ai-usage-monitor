@@ -134,6 +134,14 @@ func hasProviderGrant(grants sharing.Set) bool {
 	return false
 }
 
+// hasAllLocalGrant reports the provider-wide grant a reporting install
+// writes. sharing.Set.Allows deliberately rejects the wildcard reference, so
+// it cannot be used for this check.
+func hasAllLocalGrant(grants sharing.Set) bool {
+	_, ok := grants[agentlink.AccountRef{ProviderID: ID, ExternalID: sharing.AllLocalAccounts}]
+	return ok
+}
+
 func (h *Harness) statuslineFresh(ref agentlink.AccountRef, now time.Time) bool {
 	info, err := os.Stat(h.snapshotPath(ref))
 	return err == nil && now.Sub(info.ModTime()) < localFreshFor
