@@ -78,3 +78,23 @@ LIMIT sqlc.arg(row_limit);
 SELECT a.* FROM accounts a
 WHERE a.org_id = sqlc.arg(org_id) AND a.id = sqlc.arg(account_id)
   AND account_visible(sqlc.arg(org_id), sqlc.arg(user_id), sqlc.arg(is_admin), a.id);
+
+-- name: ReportingHistory :many
+-- Only current device grants can contribute to the reporting view.
+SELECT a.id AS account_id, a.provider_id, a.name, m.key, m.label, m.unit, m.window_minutes,
+       r.captured_at, r.resets_at, r.used, r.remaining
+FROM accounts a
+JOIN quota_meters m ON m.org_id = a.org_id AND m.account_id = a.id
+JOIN quota_readings r ON r.org_id = m.org_id AND r.meter_id = m.id
+JOIN machines d ON d.org_id = r.org_id AND d.id = r.machine_id
+WHERE a.org_id = sqlc.arg(org_id)::uuid AND a.archived_at IS NULL AND a.status = 'active'
+  AND (sqlc.narg(account_id)::uuid IS NULL OR a.id = sqlc.narg(account_id)::uuid)
+  AND account_visible(a.org_id, sqlc.arg(user_id)::uuid, sqlc.arg(is_admin)::boolean, a.id)
+  AND d.revoked_at IS NULL AND NOT m.manual AND r.source <> 'manual'
+  AND (r.source <> 'api' OR a.provider_id IN ('cursor', 'claude'))
+  AND (m.unit = 'percent' OR (a.provider_id = 'chatgpt' AND m.key = 'credits' AND m.unit = 'credits'))
+  AND r.captured_at >= sqlc.arg(from_time) AND r.captured_at < sqlc.arg(to_time)
+  AND (r.resets_at IS NULL OR r.resets_at > r.captured_at)
+  AND EXISTS (SELECT 1 FROM account_machines am
+              WHERE am.org_id = a.org_id AND am.account_id = a.id AND am.machine_id = r.machine_id)
+ORDER BY a.id, m.key, r.captured_at, r.id;

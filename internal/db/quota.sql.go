@@ -393,6 +393,89 @@ func (q *Queries) PreviousReading(ctx context.Context, arg PreviousReadingParams
 	return i, err
 }
 
+const reportingHistory = `-- name: ReportingHistory :many
+SELECT a.id AS account_id, a.provider_id, a.name, m.key, m.label, m.unit, m.window_minutes,
+       r.captured_at, r.resets_at, r.used, r.remaining
+FROM accounts a
+JOIN quota_meters m ON m.org_id = a.org_id AND m.account_id = a.id
+JOIN quota_readings r ON r.org_id = m.org_id AND r.meter_id = m.id
+JOIN machines d ON d.org_id = r.org_id AND d.id = r.machine_id
+WHERE a.org_id = $1::uuid AND a.archived_at IS NULL AND a.status = 'active'
+  AND ($2::uuid IS NULL OR a.id = $2::uuid)
+  AND account_visible(a.org_id, $3::uuid, $4::boolean, a.id)
+  AND d.revoked_at IS NULL AND NOT m.manual AND r.source <> 'manual'
+  AND (r.source <> 'api' OR a.provider_id IN ('cursor', 'claude'))
+  AND (m.unit = 'percent' OR (a.provider_id = 'chatgpt' AND m.key = 'credits' AND m.unit = 'credits'))
+  AND r.captured_at >= $5 AND r.captured_at < $6
+  AND (r.resets_at IS NULL OR r.resets_at > r.captured_at)
+  AND EXISTS (SELECT 1 FROM account_machines am
+              WHERE am.org_id = a.org_id AND am.account_id = a.id AND am.machine_id = r.machine_id)
+ORDER BY a.id, m.key, r.captured_at, r.id
+`
+
+type ReportingHistoryParams struct {
+	OrgID     string
+	AccountID *string
+	UserID    string
+	IsAdmin   bool
+	FromTime  time.Time
+	ToTime    time.Time
+}
+
+type ReportingHistoryRow struct {
+	AccountID     string
+	ProviderID    string
+	Name          string
+	Key           string
+	Label         string
+	Unit          string
+	WindowMinutes *int32
+	CapturedAt    time.Time
+	ResetsAt      *time.Time
+	Used          *float64
+	Remaining     *float64
+}
+
+// Only current device grants can contribute to the reporting view.
+func (q *Queries) ReportingHistory(ctx context.Context, arg ReportingHistoryParams) ([]ReportingHistoryRow, error) {
+	rows, err := q.db.Query(ctx, reportingHistory,
+		arg.OrgID,
+		arg.AccountID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.FromTime,
+		arg.ToTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportingHistoryRow{}
+	for rows.Next() {
+		var i ReportingHistoryRow
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.ProviderID,
+			&i.Name,
+			&i.Key,
+			&i.Label,
+			&i.Unit,
+			&i.WindowMinutes,
+			&i.CapturedAt,
+			&i.ResetsAt,
+			&i.Used,
+			&i.Remaining,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertMeter = `-- name: UpsertMeter :one
 INSERT INTO quota_meters (org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, supplemental)
 VALUES ($1, $2, $3, $4, $5, $6,

@@ -19,6 +19,12 @@ Codex 和 Claude Code 的身份由各自客户端绑定。一个 Hub 可管理�
 
 **个人订阅赠送的 OpenAI API 额度归领取它的 API 组织。** 为应用新建项目 Key 可以隔离业务调用。获得对应组织的报表权限后，Hub 可按 Key ID 统计 token。赠额与有效期以该组织 Billing 页面为准。业务流量、凭据轮转及推理调用由业务系统管理。[OpenAI 订阅赠额说明](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) · [OpenAI Usage API](https://developers.openai.com/api/reference/resources/organization/subresources/usage/methods/get_completions) · [Anthropic Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
 
+## 内部用量历史
+
+启用上报桥接后，受信任的服务可通过 `POST /internal/reporting/history` 按已登记的 `subject` 读取历史。显式绑定使用 `POST /internal/reporting/account-history`，须提交有效的查看者 API 令牌和有权访问的 `account_id`。两个接口均应仅在内网开放，只统计当前授权设备的有效读数。
+
+请求用 `from` 和 `to` 指定最长 90 天的左闭右开时间范围（RFC 3339），按 `utc_offset_minutes` 对齐自然日。每个指标返回最近读数、有效天数、额度周期与剩余额度序列。5 小时窗口取每段最低余量，其余取最后一次观测。缺测不补零，重置时间不稳定的周期会标记为不确定。`summary: true` 省略序列。
+
 ## 本地启动 Hub
 
 准备 Go 1.26、Node.js 22、pnpm 10.34.7 和 PostgreSQL 16 或 17。首次运行时复制 `.env.example` 为 `.env`，把 `AICM_DATABASE_URL` 填为你的连接串。如果复用已有 Hub 数据库，同时配置它原有的主密钥。新数据库可以使用示例中的本地密钥文件，Hub 会在第一次启动时生成密钥。
