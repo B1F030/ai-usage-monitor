@@ -21,9 +21,10 @@ SELECT * FROM quota_meters
 WHERE org_id = sqlc.arg(org_id) AND account_id = sqlc.arg(account_id) AND key = sqlc.arg(key);
 
 -- name: InsertReading :execrows
-INSERT INTO quota_readings (org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id)
+-- NULL identifies pre-migration samples. Zero means the duration was unspecified.
+INSERT INTO quota_readings (org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id, window_minutes)
 VALUES (sqlc.arg(org_id), sqlc.arg(meter_id), sqlc.narg(used), sqlc.narg(remaining), sqlc.narg(limit_value),
-        sqlc.narg(resets_at), sqlc.arg(captured_at), sqlc.arg(source), sqlc.narg(machine_id))
+        sqlc.narg(resets_at), sqlc.arg(captured_at), sqlc.arg(source), sqlc.narg(machine_id), COALESCE(sqlc.narg(window_minutes)::integer, 0))
 ON CONFLICT (meter_id, captured_at, source) DO NOTHING;
 
 -- name: ListVisibleQuotaAccounts :many
@@ -81,7 +82,7 @@ WHERE a.org_id = sqlc.arg(org_id) AND a.id = sqlc.arg(account_id)
 
 -- name: ReportingHistory :many
 -- Only current device grants can contribute to the reporting view.
-SELECT a.id AS account_id, a.provider_id, a.name, m.key, m.label, m.unit, m.window_minutes,
+SELECT a.id AS account_id, a.provider_id, a.name, m.key, m.label, m.unit, m.legacy_window_minutes, r.window_minutes,
        r.captured_at, r.resets_at, r.used, r.remaining
 FROM accounts a
 JOIN quota_meters m ON m.org_id = a.org_id AND m.account_id = a.id

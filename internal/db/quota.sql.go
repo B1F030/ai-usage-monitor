@@ -11,7 +11,7 @@ import (
 )
 
 const getMeter = `-- name: GetMeter :one
-SELECT id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental FROM quota_meters
+SELECT id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental, legacy_window_minutes FROM quota_meters
 WHERE org_id = $1 AND account_id = $2 AND key = $3
 `
 
@@ -39,6 +39,7 @@ func (q *Queries) GetMeter(ctx context.Context, arg GetMeterParams) (QuotaMeter,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Supplemental,
+		&i.LegacyWindowMinutes,
 	)
 	return i, err
 }
@@ -96,24 +97,26 @@ func (q *Queries) GetVisibleAccount(ctx context.Context, arg GetVisibleAccountPa
 }
 
 const insertReading = `-- name: InsertReading :execrows
-INSERT INTO quota_readings (org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id)
+INSERT INTO quota_readings (org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id, window_minutes)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9)
+        $6, $7, $8, $9, COALESCE($10::integer, 0))
 ON CONFLICT (meter_id, captured_at, source) DO NOTHING
 `
 
 type InsertReadingParams struct {
-	OrgID      string
-	MeterID    string
-	Used       *float64
-	Remaining  *float64
-	LimitValue *float64
-	ResetsAt   *time.Time
-	CapturedAt time.Time
-	Source     string
-	MachineID  *string
+	OrgID         string
+	MeterID       string
+	Used          *float64
+	Remaining     *float64
+	LimitValue    *float64
+	ResetsAt      *time.Time
+	CapturedAt    time.Time
+	Source        string
+	MachineID     *string
+	WindowMinutes *int32
 }
 
+// NULL identifies pre-migration samples. Zero means the duration was unspecified.
 func (q *Queries) InsertReading(ctx context.Context, arg InsertReadingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertReading,
 		arg.OrgID,
@@ -125,6 +128,7 @@ func (q *Queries) InsertReading(ctx context.Context, arg InsertReadingParams) (i
 		arg.CapturedAt,
 		arg.Source,
 		arg.MachineID,
+		arg.WindowMinutes,
 	)
 	if err != nil {
 		return 0, err
@@ -133,7 +137,7 @@ func (q *Queries) InsertReading(ctx context.Context, arg InsertReadingParams) (i
 }
 
 const listMeterReadings = `-- name: ListMeterReadings :many
-SELECT id, org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id, received_at FROM quota_readings
+SELECT id, org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id, received_at, window_minutes FROM quota_readings
 WHERE org_id = $1
   AND meter_id = $2
   AND captured_at >= $3
@@ -177,6 +181,7 @@ func (q *Queries) ListMeterReadings(ctx context.Context, arg ListMeterReadingsPa
 			&i.Source,
 			&i.MachineID,
 			&i.ReceivedAt,
+			&i.WindowMinutes,
 		); err != nil {
 			return nil, err
 		}
@@ -189,7 +194,7 @@ func (q *Queries) ListMeterReadings(ctx context.Context, arg ListMeterReadingsPa
 }
 
 const listMetersForAccounts = `-- name: ListMetersForAccounts :many
-SELECT id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental FROM quota_meters
+SELECT id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental, legacy_window_minutes FROM quota_meters
 WHERE org_id = $1 AND account_id = ANY($2::uuid[])
 ORDER BY account_id, key
 `
@@ -223,6 +228,7 @@ func (q *Queries) ListMetersForAccounts(ctx context.Context, arg ListMetersForAc
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Supplemental,
+			&i.LegacyWindowMinutes,
 		); err != nil {
 			return nil, err
 		}
@@ -235,7 +241,7 @@ func (q *Queries) ListMetersForAccounts(ctx context.Context, arg ListMetersForAc
 }
 
 const listRecentReadings = `-- name: ListRecentReadings :many
-SELECT r.id, r.org_id, r.meter_id, r.used, r.remaining, r.limit_value, r.resets_at, r.captured_at, r.source, r.machine_id, r.received_at FROM quota_readings r
+SELECT r.id, r.org_id, r.meter_id, r.used, r.remaining, r.limit_value, r.resets_at, r.captured_at, r.source, r.machine_id, r.received_at, r.window_minutes FROM quota_readings r
 WHERE r.org_id = $1
   AND r.meter_id = ANY($2::uuid[])
   AND (r.captured_at >= $3
@@ -274,6 +280,7 @@ func (q *Queries) ListRecentReadings(ctx context.Context, arg ListRecentReadings
 			&i.Source,
 			&i.MachineID,
 			&i.ReceivedAt,
+			&i.WindowMinutes,
 		); err != nil {
 			return nil, err
 		}
@@ -358,7 +365,7 @@ func (q *Queries) ListVisibleQuotaAccounts(ctx context.Context, arg ListVisibleQ
 }
 
 const previousReading = `-- name: PreviousReading :one
-SELECT id, org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id, received_at FROM quota_readings
+SELECT id, org_id, meter_id, used, remaining, limit_value, resets_at, captured_at, source, machine_id, received_at, window_minutes FROM quota_readings
 WHERE org_id = $1
   AND meter_id = $2
   AND captured_at < $3
@@ -389,12 +396,13 @@ func (q *Queries) PreviousReading(ctx context.Context, arg PreviousReadingParams
 		&i.Source,
 		&i.MachineID,
 		&i.ReceivedAt,
+		&i.WindowMinutes,
 	)
 	return i, err
 }
 
 const reportingHistory = `-- name: ReportingHistory :many
-SELECT a.id AS account_id, a.provider_id, a.name, m.key, m.label, m.unit, m.window_minutes,
+SELECT a.id AS account_id, a.provider_id, a.name, m.key, m.label, m.unit, m.legacy_window_minutes, r.window_minutes,
        r.captured_at, r.resets_at, r.used, r.remaining
 FROM accounts a
 JOIN quota_meters m ON m.org_id = a.org_id AND m.account_id = a.id
@@ -423,17 +431,18 @@ type ReportingHistoryParams struct {
 }
 
 type ReportingHistoryRow struct {
-	AccountID     string
-	ProviderID    string
-	Name          string
-	Key           string
-	Label         string
-	Unit          string
-	WindowMinutes *int32
-	CapturedAt    time.Time
-	ResetsAt      *time.Time
-	Used          *float64
-	Remaining     *float64
+	AccountID           string
+	ProviderID          string
+	Name                string
+	Key                 string
+	Label               string
+	Unit                string
+	LegacyWindowMinutes *int32
+	WindowMinutes       *int32
+	CapturedAt          time.Time
+	ResetsAt            *time.Time
+	Used                *float64
+	Remaining           *float64
 }
 
 // Only current device grants can contribute to the reporting view.
@@ -460,6 +469,7 @@ func (q *Queries) ReportingHistory(ctx context.Context, arg ReportingHistoryPara
 			&i.Key,
 			&i.Label,
 			&i.Unit,
+			&i.LegacyWindowMinutes,
 			&i.WindowMinutes,
 			&i.CapturedAt,
 			&i.ResetsAt,
@@ -490,7 +500,7 @@ SET label = EXCLUDED.label,
     supplemental = EXCLUDED.supplemental,
     updated_at = now()
 WHERE quota_meters.org_id = $1 AND quota_meters.manual = EXCLUDED.manual
-RETURNING id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental
+RETURNING id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental, legacy_window_minutes
 `
 
 type UpsertMeterParams struct {
@@ -539,6 +549,7 @@ func (q *Queries) UpsertMeter(ctx context.Context, arg UpsertMeterParams) (Quota
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Supplemental,
+		&i.LegacyWindowMinutes,
 	)
 	return i, err
 }
