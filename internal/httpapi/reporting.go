@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/B1F030/ai-usage-monitor/internal/agentlink"
 	"github.com/B1F030/ai-usage-monitor/internal/auth"
 	"github.com/B1F030/ai-usage-monitor/internal/quota"
 )
@@ -90,8 +91,11 @@ type reportingAccount struct {
 }
 
 type reportingDevice struct {
-	MachineID  string    `json:"machine_id"`
-	LastSeenAt time.Time `json:"last_seen_at"`
+	MachineID     string                `json:"machine_id"`
+	LastSeenAt    time.Time             `json:"last_seen_at"`
+	MachineSeenAt *time.Time            `json:"machine_seen_at,omitempty"`
+	Online        *bool                 `json:"online,omitempty"`
+	Poll          *agentlink.PollStatus `json:"poll,omitempty"`
 }
 
 func (s *Server) reportingUsage(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +150,16 @@ func (s *Server) reportingUsage(w http.ResponseWriter, r *http.Request) {
 				card.Account.Email = address.Address
 			}
 			for _, report := range reports {
-				card.Reports = append(card.Reports, reportingDevice{report.MachineID, report.LastSeenAt})
+				if report.RevokedAt != nil {
+					continue
+				}
+				device := reportingDevice{MachineID: report.MachineID, LastSeenAt: report.LastSeenAt, MachineSeenAt: report.MachineSeenAt}
+				if s.AgentHub != nil {
+					online, poll := s.AgentHub.Probe(report.MachineID, report.Harness)
+					device.Online = &online
+					device.Poll = poll
+				}
+				card.Reports = append(card.Reports, device)
 			}
 			out[subject] = append(out[subject], card)
 		}

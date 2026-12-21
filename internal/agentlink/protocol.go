@@ -202,10 +202,29 @@ type Status struct {
 
 // HarnessStatus is one harness's last scan.
 type HarnessStatus struct {
-	ID         string    `json:"id"`
-	Found      bool      `json:"found"`
-	LastScanAt time.Time `json:"last_scan_at"`
-	Error      string    `json:"error,omitempty"`
+	ID         string      `json:"id"`
+	Found      bool        `json:"found"`
+	LastScanAt time.Time   `json:"last_scan_at"`
+	Error      string      `json:"error,omitempty"`
+	Poll       *PollStatus `json:"poll,omitempty"`
+}
+
+// PollStatus describes one device's latest probe, independent of account activity.
+// Never forward error strings, command output or account identifiers.
+type PollStatus struct {
+	At     time.Time `json:"at"`
+	Result string    `json:"result"`
+}
+
+func (p *PollStatus) Valid() bool {
+	if p == nil || p.At.IsZero() {
+		return false
+	}
+	switch p.Result {
+	case "cli", "desktop", "cli_missing", "cli_unsupported", "cli_login", "cli_changed", "cli_failed", "cli_timeout", "desktop_failed", "account_unavailable":
+		return true
+	}
+	return false
 }
 
 // SecretRequest asks for a plain API key the agent found, after the user

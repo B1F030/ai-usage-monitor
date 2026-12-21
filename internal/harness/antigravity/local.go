@@ -80,9 +80,12 @@ type localBucket struct {
 // PollInterval is the cadence for local client reads.
 func (h *Harness) PollInterval() time.Duration { return localPollInterval }
 
-// Poll reads the running client's quota for accounts the owner allowed.
-// A client that is not running is normal, so it is not an error.
-func (h *Harness) Poll(ctx context.Context, _ agentlink.AgentConfig) ([]agentlink.MeterReport, error) {
+// LastPoll is called by the agent scan loop after Poll.
+func (h *Harness) LastPoll() *agentlink.PollStatus { return h.lastPoll }
+
+// Poll prefers a recent status line, then the signed-in CLI, then the desktop.
+func (h *Harness) Poll(ctx context.Context, cfg agentlink.AgentConfig) ([]agentlink.MeterReport, error) {
+	h.lastPoll = nil
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -93,25 +96,52 @@ func (h *Harness) Poll(ctx context.Context, _ agentlink.AgentConfig) ([]agentlin
 	if !hasProviderGrant(grants) {
 		return nil, nil
 	}
-	snap, err := h.localSnapshot(ctx)
-	if err != nil {
-		if errors.Is(err, errClientNotRunning) {
+	now := time.Now()
+	allowed := make(map[agentlink.AccountRef]bool)
+	allFresh := true
+	for _, a := range cfg.Accounts {
+		if a.Ref.ProviderID == ID && a.Ref.ExternalID != "" && a.Status == "active" && grants.Allows(a.Ref, now) {
+			allowed[a.Ref] = true
+			allFresh = allFresh && h.statuslineFresh(a.Ref, now)
+		}
+	}
+	if allFresh {
+		return nil, nil
+	}
+	path, email, reason := cliAccount(ctx)
+	ref := agentlink.AccountRef{ProviderID: ID, ExternalID: email}
+	if allowed[ref] {
+		if h.statuslineFresh(ref, time.Now()) {
 			return nil, nil
 		}
-		return nil, err
+		snap, errCode := cliUsage(ctx, path, email)
+		if errCode == "" {
+			if h.statuslineFresh(ref, time.Now()) {
+				return nil, nil
+			}
+			h.lastPoll = &agentlink.PollStatus{At: snap.FetchedAt, Result: "cli"}
+			return localReports(ref, snap), nil
+		}
+		reason = errCode
+	} else if email != "" {
+		reason = "account_unavailable"
 	}
-	ref := agentlink.AccountRef{ProviderID: ID, ExternalID: snap.Email}
-	if snap.Email == "" || !grants.Allows(ref, time.Time{}) {
-		return nil, nil
+	snap, err := h.localSnapshot(ctx)
+	ref.ExternalID = snap.Email
+	if err == nil && allowed[ref] {
+		if h.statuslineFresh(ref, time.Now()) {
+			return nil, nil
+		}
+		if reports := localReports(ref, snap); len(reports) > 0 {
+			h.lastPoll = &agentlink.PollStatus{At: snap.FetchedAt.UTC(), Result: "desktop"}
+			return reports, nil
+		}
 	}
-	if h.statuslineFresh(ref, time.Now()) {
-		return nil, nil
+	if reason == "cli_missing" && !errors.Is(err, errClientNotRunning) {
+		reason = "desktop_failed"
 	}
-	reports := localReports(ref, snap)
-	if len(reports) == 0 {
-		return nil, errors.New("the Antigravity client reported no quota windows")
-	}
-	return reports, nil
+	h.lastPoll = &agentlink.PollStatus{At: time.Now().UTC(), Result: reason}
+	return nil, errors.New("no authorized Antigravity quota available")
 }
 
 func (h *Harness) localSnapshot(ctx context.Context) (localSnapshot, error) {
