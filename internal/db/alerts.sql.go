@@ -270,7 +270,7 @@ func (q *Queries) ListAlertMachines(ctx context.Context) ([]Machine, error) {
 }
 
 const listAlertMeters = `-- name: ListAlertMeters :many
-SELECT id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental FROM quota_meters
+SELECT id, org_id, account_id, key, label, unit, unit_currency, reset_kind, window_minutes, limit_value, manual, created_at, updated_at, supplemental, legacy_window_minutes FROM quota_meters
 ORDER BY org_id, account_id, key
 `
 
@@ -299,6 +299,7 @@ func (q *Queries) ListAlertMeters(ctx context.Context) ([]QuotaMeter, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Supplemental,
+			&i.LegacyWindowMinutes,
 		); err != nil {
 			return nil, err
 		}
@@ -343,7 +344,7 @@ func (q *Queries) ListAlertOrgs(ctx context.Context) ([]Org, error) {
 }
 
 const listAlertReadings = `-- name: ListAlertReadings :many
-SELECT r.id, r.org_id, r.meter_id, r.used, r.remaining, r.limit_value, r.resets_at, r.captured_at, r.source, r.machine_id, r.received_at FROM quota_readings r
+SELECT r.id, r.org_id, r.meter_id, r.used, r.remaining, r.limit_value, r.resets_at, r.captured_at, r.source, r.machine_id, r.received_at, r.window_minutes FROM quota_readings r
 WHERE r.captured_at >= $1
    OR r.id = (SELECT r2.id FROM quota_readings r2
               WHERE r2.meter_id = r.meter_id
@@ -374,6 +375,7 @@ func (q *Queries) ListAlertReadings(ctx context.Context, since time.Time) ([]Quo
 			&i.Source,
 			&i.MachineID,
 			&i.ReceivedAt,
+			&i.WindowMinutes,
 		); err != nil {
 			return nil, err
 		}

@@ -89,7 +89,7 @@ func (s *Service) RecordReadings(ctx context.Context, orgID, accountID string, d
 			s.log.WarnContext(ctx, "invalid meter reading dropped", "account_id", accountID, "meter", def.Key, "err", err)
 			continue
 		}
-		added, err := s.insertReading(ctx, s.q, orgID, m.ID, r, machineID)
+		added, err := s.insertReading(ctx, s.q, orgID, m, r, machineID)
 		if err != nil {
 			return n, err
 		}
@@ -146,13 +146,13 @@ func (s *Service) upsertMeter(ctx context.Context, q *db.Queries, orgID, account
 	return m, nil
 }
 
-func (s *Service) insertReading(ctx context.Context, q *db.Queries, orgID, meterID string, r meter.Reading, machineID *string) (int, error) {
+func (s *Service) insertReading(ctx context.Context, q *db.Queries, orgID string, m db.QuotaMeter, r meter.Reading, machineID *string) (int, error) {
 	var resets *time.Time
 	if r.ResetsAt != nil {
 		resets = new(r.ResetsAt.UTC())
 	}
 	n, err := q.InsertReading(ctx, db.InsertReadingParams{
-		OrgID: orgID, MeterID: meterID, Used: r.Used, Remaining: r.Remaining, LimitValue: r.Limit,
+		OrgID: orgID, MeterID: m.ID, WindowMinutes: m.WindowMinutes, Used: r.Used, Remaining: r.Remaining, LimitValue: r.Limit,
 		ResetsAt: resets, CapturedAt: r.CapturedAt.UTC(), Source: string(r.Source), MachineID: machineID,
 	})
 	if err != nil {
@@ -220,7 +220,7 @@ func (s *Service) RecordManualReading(ctx context.Context, p auth.Principal, acc
 	if err := r.Validate(defOf(m)); err != nil {
 		return r, err
 	}
-	if _, err := s.insertReading(ctx, s.q, p.OrgID, m.ID, r, nil); err != nil {
+	if _, err := s.insertReading(ctx, s.q, p.OrgID, m, r, nil); err != nil {
 		return r, err
 	}
 	if err := audit.Write(ctx, s.q, p.Actor(), audit.Entry{

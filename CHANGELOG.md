@@ -12,6 +12,7 @@ All notable changes to aicm are listed here. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Quota history keeps different window lengths separate. Codex idle estimates no longer create repeated cycles, and early quota recoveries are reported separately from scheduled resets.
 - The Claude Code usage poll now also runs for an account granted on its own with `aum-agent share`, not only for the provider-wide grant a reporting install writes.
 - A keychain read that waits on a locked keychain or an access prompt gives up after 15 seconds instead of stalling the scan loop.
 - Codex quota uses the `codex` binary bundled with the ChatGPT desktop app, or a common user install location, when no `codex` is on the service's PATH. A desktop-app-only machine no longer needs a separate CLI.

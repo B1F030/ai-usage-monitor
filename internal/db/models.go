@@ -282,34 +282,36 @@ type OrgSetting struct {
 }
 
 type QuotaMeter struct {
-	ID            string
-	OrgID         string
-	AccountID     string
-	Key           string
-	Label         string
-	Unit          string
-	UnitCurrency  *string
-	ResetKind     string
-	WindowMinutes *int32
-	LimitValue    *float64
-	Manual        bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Supplemental  bool
+	ID                  string
+	OrgID               string
+	AccountID           string
+	Key                 string
+	Label               string
+	Unit                string
+	UnitCurrency        *string
+	ResetKind           string
+	WindowMinutes       *int32
+	LimitValue          *float64
+	Manual              bool
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Supplemental        bool
+	LegacyWindowMinutes *int32
 }
 
 type QuotaReading struct {
-	ID         int64
-	OrgID      string
-	MeterID    string
-	Used       *float64
-	Remaining  *float64
-	LimitValue *float64
-	ResetsAt   *time.Time
-	CapturedAt time.Time
-	Source     string
-	MachineID  *string
-	ReceivedAt time.Time
+	ID            int64
+	OrgID         string
+	MeterID       string
+	Used          *float64
+	Remaining     *float64
+	LimitValue    *float64
+	ResetsAt      *time.Time
+	CapturedAt    time.Time
+	Source        string
+	MachineID     *string
+	ReceivedAt    time.Time
+	WindowMinutes *int32
 }
 
 type Secret struct {
