@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/B1F030/ai-usage-monitor/internal/auth"
+	"github.com/B1F030/ai-usage-monitor/internal/quota"
 )
 
 var reportingSubject = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -35,6 +36,8 @@ func (s *Server) mountReporting(mux *http.ServeMux, token string) {
 	}
 	mux.HandleFunc("POST /internal/reporting/enroll", protect(s.reportingEnroll))
 	mux.HandleFunc("POST /internal/reporting/usage", protect(s.reportingUsage))
+	mux.HandleFunc("POST /internal/reporting/history", protect(s.reportingHistory))
+	mux.HandleFunc("POST /internal/reporting/account-history", s.viewerHistory)
 }
 
 func reportingRequest(w http.ResponseWriter, r *http.Request, out any) bool {
@@ -150,4 +153,71 @@ func (s *Server) reportingUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+type historyRequest struct {
+	Subject   string    `json:"subject"`
+	AccountID string    `json:"account_id"`
+	From      time.Time `json:"from"`
+	To        time.Time `json:"to"`
+	Offset    int       `json:"utc_offset_minutes"`
+	Summary   bool      `json:"summary"`
+}
+
+func (s *Server) reportingHistory(w http.ResponseWriter, r *http.Request) {
+	var body historyRequest
+	if !reportingRequest(w, r, &body) {
+		return
+	}
+	if !reportingSubject.MatchString(body.Subject) || body.AccountID != "" {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid subject")
+		return
+	}
+	p, err := s.Machines.ReportingPrincipal(r.Context(), body.Subject)
+	if errors.Is(err, pgx.ErrNoRows) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]quota.History{})
+		return
+	}
+	if err != nil {
+		s.reportingFailure(w, r, err)
+		return
+	}
+	s.writeHistory(w, r, p, nil, body)
+}
+
+// An explicit account binding needs the viewer's grants. A bridge token
+// must never authorize an arbitrary account outside a reporting org.
+func (s *Server) viewerHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	p, ok := auth.FromContext(r.Context())
+	if !ok || p.Kind != auth.ActorAPIToken || !p.Role.AtLeast(auth.RoleViewer) {
+		WriteError(w, http.StatusUnauthorized, "unauthorized", "viewer authorization required")
+		return
+	}
+	var body historyRequest
+	if !reportingRequest(w, r, &body) {
+		return
+	}
+	if body.Subject != "" || !historyAccount.MatchString(body.AccountID) {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid account")
+		return
+	}
+	s.writeHistory(w, r, p, &body.AccountID, body)
+}
+
+var historyAccount = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func (s *Server) writeHistory(w http.ResponseWriter, r *http.Request, p auth.Principal, account *string, b historyRequest) {
+	if !b.From.Before(b.To) || b.To.Sub(b.From) > 90*24*time.Hour || b.To.After(time.Now().Add(time.Minute)) || b.Offset < -720 || b.Offset > 840 {
+		WriteError(w, http.StatusBadRequest, "bad_request", "invalid time range")
+		return
+	}
+	result, err := s.Quota.History(r.Context(), p, account, b.From, b.To, time.FixedZone("", b.Offset*60), b.Summary)
+	if err != nil {
+		s.reportingFailure(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
 }
