@@ -290,7 +290,8 @@ func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) (A
 }
 
 const listAccountMachines = `-- name: ListAccountMachines :many
-SELECT am.machine_id, m.name AS machine_name, am.harness, am.first_seen_at, am.last_seen_at
+SELECT am.machine_id, m.name AS machine_name, am.harness, am.first_seen_at, am.last_seen_at,
+       m.last_seen_at AS machine_seen_at, m.revoked_at
 FROM account_machines am
 JOIN machines m ON m.org_id = am.org_id AND m.id = am.machine_id
 WHERE am.org_id = $1::uuid
@@ -307,11 +308,13 @@ type ListAccountMachinesParams struct {
 }
 
 type ListAccountMachinesRow struct {
-	MachineID   string
-	MachineName string
-	Harness     string
-	FirstSeenAt time.Time
-	LastSeenAt  time.Time
+	MachineID     string
+	MachineName   string
+	Harness       string
+	FirstSeenAt   time.Time
+	LastSeenAt    time.Time
+	MachineSeenAt *time.Time
+	RevokedAt     *time.Time
 }
 
 func (q *Queries) ListAccountMachines(ctx context.Context, arg ListAccountMachinesParams) ([]ListAccountMachinesRow, error) {
@@ -334,6 +337,8 @@ func (q *Queries) ListAccountMachines(ctx context.Context, arg ListAccountMachin
 			&i.Harness,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
+			&i.MachineSeenAt,
+			&i.RevokedAt,
 		); err != nil {
 			return nil, err
 		}

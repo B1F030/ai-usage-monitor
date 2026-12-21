@@ -656,6 +656,11 @@ func (a *Agent) sendStatus() {
 	for _, h := range a.harnesses {
 		s := a.status[h.ID()]
 		s.ID = h.ID()
+		if p, ok := h.(interface{ LastPoll() *agentlink.PollStatus }); ok && s.Found {
+			if poll := p.LastPoll(); poll.Valid() {
+				s.Poll = poll
+			}
+		}
 		st.Harnesses = append(st.Harnesses, s)
 	}
 	if _, err := a.spool.Add(agentlink.TypeStatus, st); err != nil {

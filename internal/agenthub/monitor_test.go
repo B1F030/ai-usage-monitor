@@ -22,6 +22,18 @@ func TestDeviceCannotReadOrReportOtherDeviceAccounts(t *testing.T) {
 	f := newHubFixture(t)
 	a, aw := f.connect(t, "a", "a")
 	b, bw := f.connect(t, "b", "b")
+	for i, result := range []string{"cli_login", "arbitrary command output"} {
+		status := agentlink.Status{Harnesses: []agentlink.HarnessStatus{{ID: antigravity.ID, Poll: &agentlink.PollStatus{At: time.Now(), Result: result}}}}
+		if ack := sendAck(t, a, agentlink.TypeStatus, []string{"status-1", "status-2"}[i], status); ack.Error != "" {
+			t.Fatal(ack.Error)
+		}
+		if online, poll := f.hub.Probe(aw.MachineID, antigravity.ID); !online || (i == 0 && (poll == nil || poll.Result != result)) || (i == 1 && poll != nil) {
+			t.Fatal("unexpected diagnostic", online, poll)
+		}
+		if _, poll := f.hub.Probe(bw.MachineID, antigravity.ID); poll != nil {
+			t.Fatal("device diagnostics crossed sessions")
+		}
+	}
 	ref := agentlink.AccountRef{ProviderID: "claude", ExternalID: "private-login-a"}
 	snapshot := agentlink.Accounts{Accounts: []agentlink.DiscoveredAccount{{Ref: ref, Harness: "claudecode", AuthKind: "agent_capture"}}}
 	if ack := sendAck(t, a, agentlink.TypeAccounts, "grant-a", snapshot); ack.Error != "" {

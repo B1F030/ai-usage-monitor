@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -98,8 +97,8 @@ func doctorCommand(args []string, stdout, stderr io.Writer) int {
 // antigravityDiagnosis reports whether the CLI is reachable and whether its
 // status line is wired to the capture command.
 func antigravityDiagnosis(home string) string {
-	path, err := exec.LookPath("agy")
-	if err != nil {
+	path := antigravity.CLIPath()
+	if path == "" {
 		path = "-"
 	}
 	statusline := "missing"

@@ -141,6 +141,14 @@ SELECT $1,m.id,d.id,now()-interval '1 hour',25,'app_server' FROM m,d`, org)
 		}
 	}
 	check(1)
+	if _, err = pool.Exec(ctx, "UPDATE quota_readings SET source='api' WHERE org_id=$1", org); err != nil {
+		t.Fatal(err)
+	}
+	check(0) // API readings are not a permitted source for this provider.
+	if _, err = pool.Exec(ctx, "UPDATE accounts SET provider_id='antigravity' WHERE org_id=$1", org); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
 	p.Role = auth.RoleViewer
 	check(0)
 	p.Role = auth.RoleAdmin

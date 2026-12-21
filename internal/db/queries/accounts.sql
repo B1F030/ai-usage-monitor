@@ -80,7 +80,8 @@ WHERE org_id = sqlc.arg(org_id)::uuid
 RETURNING *;
 
 -- name: ListAccountMachines :many
-SELECT am.machine_id, m.name AS machine_name, am.harness, am.first_seen_at, am.last_seen_at
+SELECT am.machine_id, m.name AS machine_name, am.harness, am.first_seen_at, am.last_seen_at,
+       m.last_seen_at AS machine_seen_at, m.revoked_at
 FROM account_machines am
 JOIN machines m ON m.org_id = am.org_id AND m.id = am.machine_id
 WHERE am.org_id = sqlc.arg(org_id)::uuid

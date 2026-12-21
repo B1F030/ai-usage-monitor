@@ -35,6 +35,7 @@ type Harness struct {
 	probeAt   time.Time
 	probeSnap localSnapshot
 	probeErr  error
+	lastPoll  *agentlink.PollStatus
 }
 
 func New(dir string) *Harness   { return &Harness{dir: dir} }
@@ -56,15 +57,17 @@ func (h *Harness) Discover(ctx context.Context) ([]agentlink.DiscoveredAccount, 
 			known[ref] = true
 		}
 	}
-	// A reporting install allows every local account before any status line
-	// has named one. Ask the running client which account it uses so the
-	// account exists even when the CLI was never started.
+	// A provider-wide grant can precede the first status line. Discover the
+	// signed-in account without requesting usage from the CLI.
 	if hasAllLocalGrant(grants) {
-		if snap, err := h.localSnapshot(ctx); err == nil {
-			ref := agentlink.AccountRef{ProviderID: ID, ExternalID: snap.Email}
-			if snap.Email != "" && !known[ref] && grants.Allows(ref, time.Time{}) {
-				accounts = append(accounts, agentlink.DiscoveredAccount{Ref: ref, Harness: ID, Label: ref.ExternalID, AuthKind: "agent_capture"})
-			}
+		_, email, _ := cliAccount(ctx)
+		if email == "" {
+			snap, _ := h.localSnapshot(ctx)
+			email = snap.Email
+		}
+		ref := agentlink.AccountRef{ProviderID: ID, ExternalID: email}
+		if email != "" && !known[ref] && grants.Allows(ref, time.Time{}) {
+			accounts = append(accounts, agentlink.DiscoveredAccount{Ref: ref, Harness: ID, Label: ref.ExternalID, AuthKind: "agent_capture"})
 		}
 	}
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i].Label < accounts[j].Label })

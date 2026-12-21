@@ -412,7 +412,7 @@ WHERE a.org_id = $1::uuid AND a.archived_at IS NULL AND a.status = 'active'
   AND ($2::uuid IS NULL OR a.id = $2::uuid)
   AND account_visible(a.org_id, $3::uuid, $4::boolean, a.id)
   AND d.revoked_at IS NULL AND NOT m.manual AND r.source <> 'manual'
-  AND (r.source <> 'api' OR a.provider_id IN ('cursor', 'claude'))
+  AND (r.source <> 'api' OR a.provider_id IN ('cursor', 'claude', 'antigravity'))
   AND (m.unit = 'percent' OR (a.provider_id = 'chatgpt' AND m.key = 'credits' AND m.unit = 'credits'))
   AND r.captured_at >= $5 AND r.captured_at < $6
   AND (r.resets_at IS NULL OR r.resets_at > r.captured_at)

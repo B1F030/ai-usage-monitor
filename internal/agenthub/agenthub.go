@@ -90,6 +90,7 @@ type session struct {
 
 	mu        sync.Mutex
 	harnesses []string
+	polls     map[string]agentlink.PollStatus
 	lastSeen  time.Time
 
 	done chan struct{}
@@ -249,11 +250,29 @@ func (s *session) touch(ctx context.Context) {
 	}
 }
 
-// setHarnesses keeps the last status message's harness ids in memory.
-func (s *session) setHarnesses(ids []string) {
+// setHarnesses only retains allowlisted diagnostics for this connection.
+func (s *session) setHarnesses(ids []string, polls map[string]agentlink.PollStatus) {
 	s.mu.Lock()
 	s.harnesses = append([]string(nil), ids...)
+	s.polls = polls
 	s.mu.Unlock()
+}
+
+// Probe returns the live connection state and a device-level poll, if any.
+func (h *Hub) Probe(machineID, harness string) (bool, *agentlink.PollStatus) {
+	h.mu.RLock()
+	s := h.live[machineID]
+	h.mu.RUnlock()
+	if s == nil {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.polls[harness]
+	if !ok || time.Since(p.At) > 2*time.Hour || p.At.After(time.Now().Add(time.Minute)) {
+		return true, nil
+	}
+	return true, &p
 }
 
 // harnessesCopy returns the last status message's harness ids.
@@ -515,12 +534,16 @@ func (h *Hub) ingestStatus(_ context.Context, s *session, e agentlink.Envelope) 
 		return err.Error()
 	}
 	ids := make([]string, 0, len(st.Harnesses))
+	polls := make(map[string]agentlink.PollStatus)
 	for _, hs := range st.Harnesses {
 		if hs.ID != "" {
 			ids = append(ids, hs.ID)
+			if hs.Poll.Valid() {
+				polls[hs.ID] = *hs.Poll
+			}
 		}
 	}
-	s.setHarnesses(ids)
+	s.setHarnesses(ids, polls)
 	return ""
 }
 

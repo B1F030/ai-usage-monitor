@@ -92,7 +92,7 @@ WHERE a.org_id = sqlc.arg(org_id)::uuid AND a.archived_at IS NULL AND a.status =
   AND (sqlc.narg(account_id)::uuid IS NULL OR a.id = sqlc.narg(account_id)::uuid)
   AND account_visible(a.org_id, sqlc.arg(user_id)::uuid, sqlc.arg(is_admin)::boolean, a.id)
   AND d.revoked_at IS NULL AND NOT m.manual AND r.source <> 'manual'
-  AND (r.source <> 'api' OR a.provider_id IN ('cursor', 'claude'))
+  AND (r.source <> 'api' OR a.provider_id IN ('cursor', 'claude', 'antigravity'))
   AND (m.unit = 'percent' OR (a.provider_id = 'chatgpt' AND m.key = 'credits' AND m.unit = 'credits'))
   AND r.captured_at >= sqlc.arg(from_time) AND r.captured_at < sqlc.arg(to_time)
   AND (r.resets_at IS NULL OR r.resets_at > r.captured_at)
